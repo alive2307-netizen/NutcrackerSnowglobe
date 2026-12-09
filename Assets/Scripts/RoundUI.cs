@@ -101,14 +101,15 @@ public class RoundUI : MonoBehaviour
 
     private string WinSummary()
     {
-        string record = game.LastWinWasRecord
-            ? "\nНовый рекорд: " + RecordBook.FormatTime(game.LastWinSeconds)
-            : "\nЛучшее время: " + RecordBook.FormatTime(RecordBook.BestTimeSeconds);
+        // Поле результата на сцене — 960x120 при шрифте 38, то есть ровно две
+        // строки с обрезкой по вертикали. Поэтому время идёт в ту же строку,
+        // что и монеты: третья строка просто не отрисовалась бы.
+        string time = RecordBook.FormatTime(game.LastWinSeconds);
+        string tail = game.LastWinWasRecord
+            ? time + " — рекорд!"
+            : time + ", лучше " + RecordBook.FormatTime(RecordBook.BestTimeSeconds);
 
-        return game.ResultReason
-            + "\n+" + GameManager.WinReward + " монет"
-            + record
-            + "\nПобед: " + RecordBook.Wins;
+        return game.ResultReason + "\n+" + GameManager.WinReward + " монет · " + tail;
     }
 
     private void StartAdStub()
