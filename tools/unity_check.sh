@@ -9,7 +9,8 @@
 #   bash tools/unity_check.sh --log      хвост лога последней сборки
 #
 # Работает в macOS (штатный bash 3.2), Linux и Git Bash на Windows.
-# Unity не в стандартном месте:  UNITY_PATH="/путь/к/Unity" bash tools/unity_check.sh
+# Если Unity не находится — запустите bash tools/find_unity.sh --save
+# Или укажите вручную: UNITY_PATH="/путь/к/Unity" bash tools/unity_check.sh
 # ---------------------------------------------------------------------------
 
 set -o pipefail
@@ -29,6 +30,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 LOG_DIR="$ROOT/Logs"
 BATCH_LOG="$LOG_DIR/unity_batch.log"
+SAVED="$SCRIPT_DIR/unity_path.txt"
 
 if [ -t 1 ]; then
   C_OK=$(printf '\033[32m'); C_BAD=$(printf '\033[31m')
@@ -56,42 +58,105 @@ fi
 WANT_VERSION=$(awk -F': ' '/m_EditorVersion:/ {print $2}' \
   "$ROOT/ProjectSettings/ProjectVersion.txt" | tr -d '\r')
 
-# Ищет бинарь Unity. Глобами, без find -maxdepth: на macOS BSD find его не знает.
+# Ищет бинарь Unity тем же порядком, что и find_unity.sh.
 find_unity() {
+  # явная переменная окружения
   if [ -n "${UNITY_PATH:-}" ] && [ -e "$UNITY_PATH" ]; then
     printf '%s\n' "$UNITY_PATH"
     return 0
   fi
 
-  local roots dir old_ifs
+  # сохранённый путь из find_unity.sh --save
+  if [ -f "$SAVED" ]; then
+    local sp
+    sp=$(head -1 "$SAVED" | tr -d '\r')
+    if [ -n "$sp" ] && [ -e "$sp" ]; then
+      printf '%s\n' "$sp"
+      return 0
+    fi
+  fi
+
+  # запущенный редактор — самый точный источник, если Unity уже открыт
+  local p
+  if command -v ps >/dev/null 2>&1; then
+    p=$(ps -Ao command= 2>/dev/null \
+          | grep -F 'Unity.app/Contents/MacOS/Unity' \
+          | grep -v -F 'Unity Hub.app' \
+          | grep -v -F 'grep' \
+          | head -1 | awk '{print $1}')
+          # отсекаем обёртки вида /bin/bash: нужен именно бинарь редактора
+          case "$p" in
+            */Unity.app/Contents/MacOS/Unity) ;;
+            *) p="" ;;
+          esac
+    if [ -n "$p" ] && [ -e "$p" ]; then
+      printf '%s\n' "$p"
+      return 0
+    fi
+  fi
+
+  # путь, выбранный в Unity Hub
+  local cfg base
+  for cfg in "$HOME/Library/Application Support/UnityHub/secondaryInstallPath.json" \
+             "$HOME/.config/UnityHub/secondaryInstallPath.json"; do
+    [ -f "$cfg" ] || continue
+    base=$(sed -n 's/.*"\([^"]*\)".*/\1/p' "$cfg" | head -1)
+    [ -n "$base" ] || base=$(tr -d '[:space:]' < "$cfg")
+    [ -n "$base" ] && [ -d "$base" ] || continue
+    p=$(find "$base" -maxdepth 6 -path '*/Unity.app/Contents/MacOS/Unity' 2>/dev/null | head -1)
+    if [ -n "$p" ]; then
+      printf '%s\n' "$p"
+      return 0
+    fi
+  done
+
+  # стандартные папки: сначала точная версия проекта
+  local roots base2
+  roots="$HOME/Applications/Unity/Hub/Editor
+/Applications/Unity/Hub/Editor
+/Applications/Unity
+$HOME/Unity/Hub/Editor
+/Applications/Unity Editors
+/opt/unity/Editor
+$HOME/.local/share/unity3d/Editor"
+
+  local old_ifs
   old_ifs=$IFS
   IFS='
 '
-  roots="$HOME/Unity/Hub/Editor
-/Applications/Unity/Hub/Editor
-/Applications/Unity
-/opt/unity/Editor
-/opt/Unity/Editor
-$HOME/.local/share/unity3d/Editor
-/c/Program Files/Unity/Hub/Editor
-/mnt/c/Program Files/Unity/Hub/Editor"
-
-  # Сначала точное совпадение версии, потом любая установленная.
-  for dir in $roots/*/"$WANT_VERSION"; do
-    [ -e "$dir" ] || continue
-    for cand in "$dir/Unity.app/Contents/MacOS/Unity" "$dir/Editor/Unity" "$dir/Editor/Unity.exe"; do
-      [ -e "$cand" ] && { IFS=$old_ifs; printf '%s\n' "$cand"; return 0; }
-    done
+  for base2 in $roots; do
+    [ -d "$base2" ] || continue
+    if [ -n "$WANT_VERSION" ] && [ -e "$base2/$WANT_VERSION/Unity.app/Contents/MacOS/Unity" ]; then
+      IFS=$old_ifs
+      printf '%s\n' "$base2/$WANT_VERSION/Unity.app/Contents/MacOS/Unity"
+      return 0
+    fi
+    p=$(find "$base2" -maxdepth 6 -path '*/Unity.app/Contents/MacOS/Unity' 2>/dev/null | head -1)
+    if [ -n "$p" ]; then
+      IFS=$old_ifs
+      printf '%s\n' "$p"
+      return 0
+    fi
   done
-
-  for dir in $roots/*; do
-    [ -d "$dir" ] || continue
-    for cand in "$dir"/Unity.app/Contents/MacOS/Unity "$dir"/Editor/Unity "$dir"/Editor/Unity.exe; do
-      [ -e "$cand" ] && { IFS=$old_ifs; printf '%s\n' "$cand"; return 0; }
-    done
-  done
-
   IFS=$old_ifs
+
+  # Spotlight
+  if command -v mdfind >/dev/null 2>&1; then
+    p=$(mdfind "kMDItemFSName == 'Unity.app'" 2>/dev/null \
+          | grep -E '/Editor/[^/]+/Unity\.app$' | head -1)
+    if [ -n "$p" ]; then
+      printf '%s\n' "$p/Contents/MacOS/Unity"
+      return 0
+    fi
+  fi
+
+  # Windows через Git Bash
+  local w
+  for w in "/c/Program Files/Unity/Hub/Editor/$WANT_VERSION/Editor/Unity.exe" \
+           "/mnt/c/Program Files/Unity/Hub/Editor/$WANT_VERSION/Editor/Unity.exe"; do
+    [ -e "$w" ] && { printf '%s\n' "$w"; return 0; }
+  done
+
   return 1
 }
 
@@ -104,10 +169,11 @@ dim "ожидается: Unity $WANT_VERSION"
 if [ -z "$UNITY" ]; then
   bad "Unity не найден"
   echo
-  echo "  Что делать:"
-  echo "   1. Установить Unity $WANT_VERSION через Unity Hub."
-  echo "   2. Или указать путь явно:"
-  echo "        UNITY_PATH=\"/Applications/Unity/Hub/Editor/$WANT_VERSION/Unity.app/Contents/MacOS/Unity\" bash tools/unity_check.sh"
+  echo "  Найти и запомнить путь одной командой:"
+  echo "    bash tools/find_unity.sh --save"
+  echo
+  echo "  Или указать явно:"
+  echo "    UNITY_PATH=\"/Applications/Unity/Hub/Editor/$WANT_VERSION/Unity.app/Contents/MacOS/Unity\" bash tools/unity_check.sh"
   echo
   exit 1
 fi
@@ -149,6 +215,16 @@ case "$MODE" in
 
   compile)
     hr
+
+    # batchmode не откроет проект, который уже занят запущенным редактором
+    if [ -f "$ROOT/Temp/UnityLockfile" ]; then
+      bad "Проект открыт в редакторе прямо сейчас"
+      echo "  Unity не даст запустить второй экземпляр на той же папке."
+      echo "  Закройте редактор и повторите, либо ищите ошибки в консоли Unity."
+      echo
+      exit 2
+    fi
+
     mkdir -p "$LOG_DIR"
     rm -f "$BATCH_LOG"
 
@@ -184,6 +260,12 @@ case "$MODE" in
       echo "  Откройте Unity Hub, войдите в аккаунт, один раз запустите редактор"
       echo "  вручную и повторите --compile. К проекту это отношения не имеет."
       exit 3
+    fi
+
+    if grep -qiE "already open|is already open by another Unity instance|cannot open the project" "$BATCH_LOG"; then
+      bad "Проект занят другим экземпляром Unity"
+      echo "  Закройте редактор и повторите."
+      exit 2
     fi
 
     ERRORS=$(grep -cE 'error CS[0-9]+' "$BATCH_LOG")
