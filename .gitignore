@@ -25,3 +25,6 @@
 *.aab
 *.unitypackage
 sysinfo.txt
+
+# путь к редактору Unity, найденный tools/find_unity.sh --save
+tools/unity_path.txt

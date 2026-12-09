@@ -91,12 +91,24 @@ public class RoundUI : MonoBehaviour
         if (finished)
         {
             resultTitle.text = state == GameState.Win ? "ПОБЕДА!" : "ПОРАЖЕНИЕ";
-            resultReason.text = game.ResultReason + (state == GameState.Win ? "\n+" + GameManager.WinReward + " монет" : "");
+            resultReason.text = state == GameState.Win ? WinSummary() : game.ResultReason;
         }
 
-        coinsText.text = "Монеты: " + CoinWallet.Coins;
+        coinsText.text = "Монеты: " + CoinWallet.Coins + "   Побед: " + RecordBook.Wins;
         reviveCoinButton.interactable = CoinWallet.Coins >= GameManager.ReviveCost;
         healthText.text = "Ёлка: " + Mathf.CeilToInt(health.CurrentHealth) + " / " + Mathf.CeilToInt(health.maxHealth);
+    }
+
+    private string WinSummary()
+    {
+        string record = game.LastWinWasRecord
+            ? "\nНовый рекорд: " + RecordBook.FormatTime(game.LastWinSeconds)
+            : "\nЛучшее время: " + RecordBook.FormatTime(RecordBook.BestTimeSeconds);
+
+        return game.ResultReason
+            + "\n+" + GameManager.WinReward + " монет"
+            + record
+            + "\nПобед: " + RecordBook.Wins;
     }
 
     private void StartAdStub()

@@ -32,6 +32,8 @@ public class GameManager : MonoBehaviour
     public string ResultReason { get; private set; } = "";
 
     public int Score { get; private set; }
+    public float LastWinSeconds { get; private set; }
+    public bool LastWinWasRecord { get; private set; }
     public bool IsScoreMultiplied => Time.time < scoreMultiplierUntil;
     public int CountdownValue => Mathf.Max(1, Mathf.CeilToInt(stateEndsAt - Time.time));
     public bool CanBeDefeated => State == GameState.Running && Time.time >= reviveGraceUntil;
@@ -40,6 +42,7 @@ public class GameManager : MonoBehaviour
     private float scoreMultiplierUntil;
     private float stateEndsAt;
     private float reviveGraceUntil;
+    private float roundStartedAt;
     private bool defeatByTheft;
     private bool phraseCollected;
 
@@ -60,6 +63,7 @@ public class GameManager : MonoBehaviour
     {
         if (State == GameState.Countdown && Time.time >= stateEndsAt)
         {
+            roundStartedAt = Time.time;
             SetState(GameState.Running);
         }
         else if (State == GameState.Defeat && Time.time >= stateEndsAt)
@@ -117,6 +121,10 @@ public class GameManager : MonoBehaviour
 
         ResultReason = reason;
         CoinWallet.Add(WinReward);
+
+        LastWinSeconds = Mathf.Max(0f, Time.time - roundStartedAt);
+        LastWinWasRecord = RecordBook.RegisterWin(LastWinSeconds);
+
         SetState(GameState.Win);
         Debug.Log("[Щелкунчик] Раунд окончен: Win. " + reason);
     }
