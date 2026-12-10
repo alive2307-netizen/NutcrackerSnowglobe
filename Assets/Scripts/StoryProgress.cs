@@ -1,39 +1,39 @@
 using UnityEngine;
 
 /// <summary>
-/// Какой сказкой игрок занят сейчас и сколько открыто. Хранится в PlayerPrefs
-/// рядом с монетами и рекордом, отдельного файла не нужно.
+/// Какой сказкой игрок занят сейчас.
+///
+/// Сказки — это разные места, а не награда за прохождение, поэтому открыты все
+/// сразу. Раньше количество открытых хранилось в PlayerPrefs, и старое значение
+/// с прошлых запусков перекрывало новые: две локации оставались закрытыми даже
+/// после того, как для них появился мир. Теперь сохранённое число не читается.
 /// </summary>
 public static class StoryProgress
 {
     private const string CurrentKey = "story_current";
-    private const string UnlockedKey = "story_unlocked";
 
-    /// Сказка, которая загрузится при следующем раунде.
+    /// <summary>Сказка, которая загрузится в следующем раунде.</summary>
     public static int Current => Mathf.Clamp(PlayerPrefs.GetInt(CurrentKey, 0), 0, StoryLevel.Count - 1);
 
-    /// Сколько сказок пройдено. Первая открыта всегда.
-    /// <summary>
-    /// По умолчанию открыты все сказки: это разные места, а не награда за
-    /// прохождение. Прогресс по-прежнему сохраняется в Complete().
-    /// </summary>
-    public static int Unlocked => Mathf.Clamp(PlayerPrefs.GetInt(UnlockedKey, StoryLevel.Count), 1, StoryLevel.Count);
+    /// <summary>Открыты все сказки: это локации, а не награда.</summary>
+    public static int Unlocked => StoryLevel.Count;
 
-    /// Засчитывает победу: следующая сказка открывается и становится текущей.
+    /// <summary>
+    /// Засчитывает победу и переводит на следующую сказку. Открытость больше не
+    /// меняется, поэтому метод остался только ради перехода вперёд.
+    /// </summary>
     public static void Complete(int index)
     {
-        int nextUnlocked = Mathf.Clamp(index + 2, 1, StoryLevel.Count);
         int nextLevel = Mathf.Min(index + 1, StoryLevel.Count - 1);
 
-        PlayerPrefs.SetInt(UnlockedKey, Mathf.Max(Unlocked, nextUnlocked));
         PlayerPrefs.SetInt(CurrentKey, nextLevel);
         PlayerPrefs.Save();
     }
 
-    /// Перейти к уже открытой сказке. Возвращает false, если она закрыта.
+    /// <summary>Перейти к сказке. Возвращает false, только если такого номера нет.</summary>
     public static bool Select(int index)
     {
-        if (index < 0 || index >= StoryLevel.Count || index >= Unlocked)
+        if (index < 0 || index >= StoryLevel.Count)
         {
             return false;
         }
@@ -43,11 +43,12 @@ public static class StoryProgress
         return true;
     }
 
-    /// Сбрасывает прогресс: снова первая сказка.
+    /// <summary>Сбрасывает прогресс: снова первая сказка. Ключ открытости чистим,
+    /// чтобы старые сохранения не мешали.</summary>
     public static void ResetAll()
     {
         PlayerPrefs.DeleteKey(CurrentKey);
-        PlayerPrefs.DeleteKey(UnlockedKey);
+        PlayerPrefs.DeleteKey("story_unlocked");
         PlayerPrefs.Save();
     }
 }
