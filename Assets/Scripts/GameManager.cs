@@ -52,6 +52,7 @@ public class GameManager : MonoBehaviour
         Time.timeScale = 1f;
 
         LevelDirector.Apply(StoryProgress.Current);
+        StoryBanner.Show();
         SetState(GameState.Menu);
 
         if (startAfterReload)

@@ -38,7 +38,7 @@ public class RoundUI : MonoBehaviour
 
     private void Awake()
     {
-        playButton.onClick.AddListener(game.StartRound);
+        playButton.onClick.AddListener(() => StorySelect.Open(game));
         optionsButton.onClick.AddListener(() => optionsOpen = true);
         backButton.onClick.AddListener(() => optionsOpen = false);
         restartButton.onClick.AddListener(game.Restart);
@@ -72,9 +72,14 @@ public class RoundUI : MonoBehaviour
         if (!menu)
         {
             optionsOpen = false;
+
+            if (StorySelect.IsOpen)
+            {
+                StorySelect.Close();
+            }
         }
 
-        menuPanel.SetActive(menu && !optionsOpen);
+        menuPanel.SetActive(menu && !optionsOpen && !StorySelect.IsOpen);
         optionsPanel.SetActive(menu && optionsOpen);
         hudPanel.SetActive(state == GameState.Running || counting || state == GameState.Defeat);
         resultPanel.SetActive(finished);
