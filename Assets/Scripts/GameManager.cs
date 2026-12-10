@@ -50,6 +50,8 @@ public class GameManager : MonoBehaviour
     {
         Instance = this;
         Time.timeScale = 1f;
+
+        LevelDirector.Apply(StoryProgress.Current);
         SetState(GameState.Menu);
 
         if (startAfterReload)
@@ -124,6 +126,7 @@ public class GameManager : MonoBehaviour
 
         LastWinSeconds = Mathf.Max(0f, Time.time - roundStartedAt);
         LastWinWasRecord = RecordBook.RegisterWin(LastWinSeconds);
+        StoryProgress.Complete(StoryProgress.Current);
 
         SetState(GameState.Win);
         Debug.Log("[Щелкунчик] Раунд окончен: Win. " + reason);

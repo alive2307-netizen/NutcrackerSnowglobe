@@ -66,6 +66,21 @@ public class SnowFall : MonoBehaviour
         renderer.material = new Material(Shader.Find("Sprites/Default")) { mainTexture = MakeFlakeTexture() };
     }
 
+    /// <summary>Подхватывает rate и fallSpeed, если снег уже создан.</summary>
+    public void Configure()
+    {
+        if (flakes == null)
+        {
+            return;
+        }
+
+        ParticleSystem.EmissionModule emission = flakes.emission;
+        emission.rateOverTime = rate;
+
+        ParticleSystem.VelocityOverLifetimeModule velocity = flakes.velocityOverLifetime;
+        velocity.y = new ParticleSystem.MinMaxCurve(-fallSpeed);
+    }
+
     private void Update()
     {
         GameState state = GameManager.Instance != null ? GameManager.Instance.State : GameState.Menu;

@@ -3,8 +3,6 @@ using UnityEngine.UI;
 
 public class PhraseProgress : MonoBehaviour
 {
-    public const string Phrase = "С НОВЫМ ГОДОМ";
-
     private static readonly Color[] Palette =
     {
         new Color(1f, 0.25f, 0.25f),
@@ -20,13 +18,18 @@ public class PhraseProgress : MonoBehaviour
     private bool[] found;
     private int collected;
 
+    /// Фраза текущей сказки. Слотов в сцене должно хватать на самую длинную
+    /// фразу из StoryLevel — сейчас это 13 символов.
+    public static string Phrase => StoryLevel.At(StoryProgress.Current).Phrase;
+
     public static int LetterCount
     {
         get
         {
+            string phrase = Phrase;
             int count = 0;
 
-            foreach (char c in Phrase)
+            foreach (char c in phrase)
             {
                 if (c != ' ')
                 {
@@ -45,11 +48,21 @@ public class PhraseProgress : MonoBehaviour
 
     private void Awake()
     {
+        string phrase = Phrase;
         found = new bool[slots.Length];
+
+        if (phrase.Length > slots.Length)
+        {
+            Debug.LogWarning("[Щелкунчик] В фразе " + phrase.Length + " символов, а слотов "
+                + slots.Length + ". Запустите Nutcracker/Apply Stage 35 заново.");
+        }
 
         for (int i = 0; i < slots.Length; i++)
         {
-            bool space = Phrase[i] == ' ';
+            bool inside = i < phrase.Length;
+            bool space = inside && phrase[i] == ' ';
+
+            slots[i].gameObject.SetActive(inside);
             slots[i].text = space ? "" : "_";
             slots[i].color = new Color(1f, 1f, 1f, 0.35f);
         }
@@ -57,7 +70,7 @@ public class PhraseProgress : MonoBehaviour
 
     public void Collect(int charIndex)
     {
-        if (found[charIndex])
+        if (charIndex < 0 || charIndex >= found.Length || charIndex >= slots.Length || found[charIndex])
         {
             return;
         }
@@ -67,7 +80,7 @@ public class PhraseProgress : MonoBehaviour
         slots[charIndex].text = Phrase[charIndex].ToString();
         slots[charIndex].color = ColorOf(charIndex);
 
-        if (collected >= LetterCount)
+        if (collected >= LetterCount && GameManager.Instance != null)
         {
             GameManager.Instance.MarkPhraseCollected();
         }
