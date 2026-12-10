@@ -73,7 +73,7 @@ public class ResultCelebration : MonoBehaviour
 
         content = NewRect("Content", transform, Vector2.zero, new Vector2(width, height));
 
-        Text phrase = AddText(content, "Phrase", "С НОВЫМ ГОДОМ!", 110, Gold, new Vector2(0f, height * 0.3f), new Vector2(width * 0.95f, 170f));
+        Text phrase = AddText(content, "Phrase", PhraseProgress.Phrase + "!", 110, Gold, new Vector2(0f, height * 0.3f), new Vector2(width * 0.95f, 170f));
         phrase.gameObject.AddComponent<Outline>().effectColor = new Color(0.1f, 0.05f, 0.2f, 0.9f);
 
         confetti = new RectTransform[ConfettiCount];
