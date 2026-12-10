@@ -89,6 +89,7 @@ public class GameManager : MonoBehaviour
         Score = 0;
         scoreMultiplierUntil = 0f;
         defeatByTheft = false;
+        FreezePlayer(false);
         stateEndsAt = Time.time + CountdownSeconds;
         SetState(GameState.Countdown);
     }
@@ -102,6 +103,7 @@ public class GameManager : MonoBehaviour
 
         ResultReason = reason;
         stateEndsAt = Time.time + DefeatPauseSeconds;
+        FreezePlayer(true);
         SetState(GameState.Defeat);
     }
 
@@ -114,6 +116,15 @@ public class GameManager : MonoBehaviour
 
         defeatByTheft = true;
         GameOver(reason);
+    }
+
+    /// <summary>Останавливает персонажа на время панели «воскреснуть».</summary>
+    private void FreezePlayer(bool frozen)
+    {
+        if (player != null)
+        {
+            player.canMove = !frozen;
+        }
     }
 
     public void Win(string reason)
@@ -130,6 +141,7 @@ public class GameManager : MonoBehaviour
         LastWinWasRecord = RecordBook.RegisterWin(LastWinSeconds);
         StoryProgress.Complete(StoryProgress.Current);
 
+        FreezePlayer(true);
         SetState(GameState.Win);
         Debug.Log("[Щелкунчик] Раунд окончен: Win. " + reason);
     }
@@ -182,6 +194,7 @@ public class GameManager : MonoBehaviour
 
         defeatByTheft = false;
         reviveGraceUntil = Time.time + ReviveGraceSeconds;
+        FreezePlayer(false);
         SetState(GameState.Running);
     }
 

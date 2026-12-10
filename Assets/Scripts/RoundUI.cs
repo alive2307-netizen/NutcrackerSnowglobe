@@ -38,6 +38,8 @@ public class RoundUI : MonoBehaviour
 
     private void Awake()
     {
+        // Play открывает выбор сказки, а не начинает раунд сразу: иначе выбор
+        // локации недоступен вовсе.
         playButton.onClick.AddListener(() => StorySelect.Open(game));
         optionsButton.onClick.AddListener(() => optionsOpen = true);
         backButton.onClick.AddListener(() => optionsOpen = false);
@@ -72,14 +74,9 @@ public class RoundUI : MonoBehaviour
         if (!menu)
         {
             optionsOpen = false;
-
-            if (StorySelect.IsOpen)
-            {
-                StorySelect.Close();
-            }
         }
 
-        menuPanel.SetActive(menu && !optionsOpen && !StorySelect.IsOpen);
+        menuPanel.SetActive(menu && !optionsOpen);
         optionsPanel.SetActive(menu && optionsOpen);
         hudPanel.SetActive(state == GameState.Running || counting || state == GameState.Defeat);
         resultPanel.SetActive(finished);
@@ -96,26 +93,14 @@ public class RoundUI : MonoBehaviour
         if (finished)
         {
             resultTitle.text = state == GameState.Win ? "ПОБЕДА!" : "ПОРАЖЕНИЕ";
-            resultReason.text = state == GameState.Win ? WinSummary() : game.ResultReason;
+            resultReason.text = game.ResultReason + (state == GameState.Win ? "\n+" + GameManager.WinReward + " монет" : "");
         }
 
-        coinsText.text = "Монеты: " + CoinWallet.Coins + "   Побед: " + RecordBook.Wins;
+        coinsText.text = "Монеты: " + CoinWallet.Coins;
         reviveCoinButton.interactable = CoinWallet.Coins >= GameManager.ReviveCost;
-        healthText.text = StoryTheme.At(StoryProgress.Current).ProgressName + ": "
-            + Mathf.CeilToInt(health.CurrentHealth) + " / " + Mathf.CeilToInt(health.maxHealth);
-    }
 
-    private string WinSummary()
-    {
-        // Поле результата на сцене — 960x120 при шрифте 38, то есть ровно две
-        // строки с обрезкой по вертикали. Поэтому время идёт в ту же строку,
-        // что и монеты: третья строка просто не отрисовалась бы.
-        string time = RecordBook.FormatTime(game.LastWinSeconds);
-        string tail = game.LastWinWasRecord
-            ? time + " — рекорд!"
-            : time + ", лучше " + RecordBook.FormatTime(RecordBook.BestTimeSeconds);
-
-        return game.ResultReason + "\n+" + GameManager.WinReward + " монет · " + tail;
+        // Название шкалы берётся из режима: Ёлка, Копилка и так далее.
+        healthText.text = StoryTheme.At(StoryProgress.Current).ProgressName + ": " + Mathf.CeilToInt(health.CurrentHealth) + " / " + Mathf.CeilToInt(health.maxHealth);
     }
 
     private void StartAdStub()

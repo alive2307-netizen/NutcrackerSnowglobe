@@ -2,7 +2,7 @@ using UnityEngine;
 
 public class HealthManager : MonoBehaviour
 {
-    [Tooltip("Сколько единиц нужно собрать, чтобы Ёлка-2 заполнилась и раунд был выигран.")]
+    [Tooltip("Сколько единиц нужно собрать, чтобы шкала заполнилась и раунд был выигран.")]
     public float maxHealth = 100f;
 
     [Tooltip("Сколько частей гирлянды нужно собрать для неуязвимости.")]
@@ -35,12 +35,20 @@ public class HealthManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Мышь кусает: забирает часть шкалы и одну монету из собранных за раунд.
+    /// Монета уходит и из счётчика, и из кошелька, иначе кража была бы только
+    /// на словах.
+    /// </summary>
     public bool Steal(float amount)
     {
         if (amount <= 0f || IsInvincible || !IsRunning() || !CanBeDefeated)
         {
             return false;
         }
+
+        CoinHud.Steal(1);
+        CoinWallet.TrySpend(1);
 
         float left = CurrentHealth - amount;
 

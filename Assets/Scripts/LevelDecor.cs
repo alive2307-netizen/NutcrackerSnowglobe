@@ -1,17 +1,32 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
 /// Перестраивает мир под сказку. Праздничный двор не трогается вообще — там
 /// остаются ёлка, игрушки и снег. В остальных сказках зимний реквизит убирается
-/// целиком: деревья, сугробы, льдины, игрушки. Вместо них строятся свои предметы,
-/// свой центральный объект и монеты, а враги меняют размер, цвет и высоту.
+/// целиком, вместо него строятся свои предметы, свой центральный объект и монеты.
 ///
-/// Всё из примитивов. Сцена одна, правки в редакторе не нужны.
+/// Всё из примитивов, сцена остаётся одна, правки в редакторе не нужны.
 /// </summary>
 public static class LevelDecor
 {
     private const string ContainerName = "StoryDecor";
     private const int CoinCount = 12;
+
+    /// <summary>
+    /// Один материал на цвет, а не на объект. Иначе сотня примитивов создаёт сотню
+    /// материалов, каждый со своей видеопамятью, и кадр начинает дёргаться.
+    /// </summary>
+    private static readonly Dictionary<string, Material> Materials = new Dictionary<string, Material>();
+
+    /// <summary>Только игрушки, гирлянды и мишура. Сугробы и льдины не входят:
+    /// на них висят SpeedBoost и SlowZone, гасить их значит убрать катание.</summary>
+    private static readonly string[] OldDecorPrefixes =
+    {
+        "Toy",
+        "Garland",
+        "Tinsel"
+    };
 
     public static void Apply(int index)
     {
@@ -26,23 +41,27 @@ public static class LevelDecor
             return;
         }
 
-        // Сначала уборка и перекраска: они не зависят от того, нашлась ли планета.
-        // Раньше проверка планеты стояла раньше, и при малейшей осечке зимний
-        // реквизит оставался на месте — мир выглядел нетронутым.
-        int trees = HideByPrefabName("Tree");
-        int drifts = HideByPrefabName("Snowdrift");
-        int ice = HideByPrefabName("IcePatch");
-        int toys = HideToys();
+        // Сначала уборка: она не зависит от того, нашлась ли планета.
+        int trees = HideTrees();
+        int decor = HideGroup("PlanetDecor");
+        int props = HideByPrefixes();
+        int toys = HideOldToys();
+        int indicator = HideGroup("TreeIndicator");
 
         StyleEnemies(theme);
+        StyleSurfaces(theme);
+
+        // Боеприпас: в праздничном дворе снежки, в сказках орешки.
+        AmmoSkin.PaintPickups();
+        AmmoSkin.RenameButtons();
 
         float radius;
         Transform planet = FindPlanet(out radius);
 
         Debug.Log("[Щелкунчик] Мир сказки " + (index + 1) + " «" + theme.CentralName + "»: "
             + (planet != null ? "планета " + planet.name + " r=" + radius.ToString("0") : "планета НЕ найдена")
-            + ", убрано деревьев " + trees + ", сугробов " + drifts
-            + ", льдин " + ice + ", игрушек " + toys);
+            + ", деревьев " + trees + ", декор " + decor + ", сцены " + props
+            + ", игрушек " + toys + ", индикатор " + indicator);
 
         if (planet == null)
         {
@@ -59,13 +78,14 @@ public static class LevelDecor
         Random.State saved = Random.state;
         Random.InitState(7919 + index * 131);
 
-        int props;
+        int flora;
         int coins;
 
         try
         {
-            props = BuildFlora(root, center, radius, theme);
+            flora = BuildFlora(root, center, radius, theme);
             BuildCentral(root, center, radius, theme);
+            BuildZones(root, center, radius, theme);
             coins = SpawnCoins(root, center, radius);
         }
         finally
@@ -73,10 +93,10 @@ public static class LevelDecor
             Random.state = saved;
         }
 
-        Debug.Log("[Щелкунчик] Построено: предметов " + props + ", монет " + coins);
+        Debug.Log("[Щелкунчик] Построено: предметов " + flora + ", монет " + coins + " | LevelDecor v11");
     }
 
-    // ------------------------------------------------------------------ небо
+    // ------------------------------------------------------------------- небо
 
     private static void ApplySky(StoryTheme theme)
     {
@@ -99,28 +119,21 @@ public static class LevelDecor
             return;
         }
 
-        // Сплошной цвет неба виден раньше всего и сразу отличает локации.
         cam.clearFlags = CameraClearFlags.SolidColor;
         cam.backgroundColor = theme.Sky;
 
         RenderSettings.ambientLight = theme.Fog;
     }
 
-    // --------------------------------------------------------------- уборка
+    // ---------------------------------------------------------------- уборка
 
-    /// <summary>
-    /// Гасит объекты по имени. Префабы в сцене называются «Tree (planet 9)»,
-    /// поэтому сравниваем и точное имя, и имя с пробелом и скобкой. Так
-    /// TreeIndicator и подобное не задевается.
-    /// </summary>
-    private static int HideByPrefabName(string prefix)
+    /// <summary>Прячет все деревья. TreeIndicator не трогаем: это цель, а не дерево.</summary>
+    private static int HideTrees()
     {
         int hidden = 0;
 
-        Transform[] all = Object.FindObjectsByType<Transform>(
-            FindObjectsInactive.Include, FindObjectsSortMode.None);
-
-        foreach (Transform item in all)
+        foreach (Transform item in Object.FindObjectsByType<Transform>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             if (item == null || !item.gameObject.activeSelf)
             {
@@ -129,7 +142,12 @@ public static class LevelDecor
 
             string name = item.name;
 
-            if (name != prefix && !name.StartsWith(prefix + " (", System.StringComparison.Ordinal))
+            if (name.StartsWith("TreeIndicator", System.StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!name.StartsWith("Tree", System.StringComparison.Ordinal))
             {
                 continue;
             }
@@ -141,16 +159,91 @@ public static class LevelDecor
         return hidden;
     }
 
-    private static int HideToys()
+    /// <summary>Гасит целую группу по имени: часть декора лежит внутри PlanetDecor.</summary>
+    private static int HideGroup(string groupName)
+    {
+        GameObject group = GameObject.Find(groupName);
+
+        if (group == null || !group.activeSelf)
+        {
+            return 0;
+        }
+
+        int count = group.transform.childCount + 1;
+        group.SetActive(false);
+        return count;
+    }
+
+    /// <summary>Игрушки, гирлянды, мишура, сугробы и льдины: всё это зимний реквизит.</summary>
+    private static int HideByPrefixes()
+    {
+        int hidden = 0;
+
+        foreach (Transform item in Object.FindObjectsByType<Transform>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (item == null || !item.gameObject.activeSelf)
+            {
+                continue;
+            }
+
+            string name = item.name;
+
+            foreach (string prefix in OldDecorPrefixes)
+            {
+                if (!name.StartsWith(prefix, System.StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                item.gameObject.SetActive(false);
+                hidden++;
+                break;
+            }
+        }
+
+        return hidden;
+    }
+
+    /// <summary>
+    /// Гасит старые собираемые предметы: игрушки, гирлянды, мишуру. Монеты и буквы
+    /// не трогаем — они появляются позже и принадлежат новой сказке.
+    /// </summary>
+    /// <summary>
+    /// Гасит только игрушки, гирлянды и мишуру по конкретному типу. Раньше здесь
+    /// гасились все Collectible подряд — вместе с ними пропадали снежки, то есть
+    /// боеприпасы, и играть становилось нечем.
+    /// </summary>
+    private static int HideOldToys()
     {
         int hidden = 0;
 
         foreach (ToyPickup toy in Object.FindObjectsByType<ToyPickup>(
                      FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
-            if (toy.gameObject.activeSelf)
+            if (toy != null && toy.gameObject.activeSelf)
             {
                 toy.gameObject.SetActive(false);
+                hidden++;
+            }
+        }
+
+        foreach (GarlandPickup garland in Object.FindObjectsByType<GarlandPickup>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (garland != null && garland.gameObject.activeSelf)
+            {
+                garland.gameObject.SetActive(false);
+                hidden++;
+            }
+        }
+
+        foreach (TinselPickup tinsel in Object.FindObjectsByType<TinselPickup>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (tinsel != null && tinsel.gameObject.activeSelf)
+            {
+                tinsel.gameObject.SetActive(false);
                 hidden++;
             }
         }
@@ -170,7 +263,7 @@ public static class LevelDecor
         return new GameObject(ContainerName).transform;
     }
 
-    // ------------------------------------------------------------- окраска
+    // -------------------------------------------------------------- окраска
 
     private static Transform FindPlanet(out float radius)
     {
@@ -184,7 +277,13 @@ public static class LevelDecor
             return spawner.planet;
         }
 
-        GameObject found = GameObject.Find("SnowballPlanet") ?? GameObject.Find("Planet");
+        GameObject found = GameObject.Find("SnowballPlanet");
+
+        if (found == null)
+        {
+            found = GameObject.Find("Planet");
+        }
+
         return found != null ? found.transform : null;
     }
 
@@ -195,25 +294,19 @@ public static class LevelDecor
     }
 
     /// <summary>
-    /// Враги отличаются не только цветом: у ос меньше размер и высота полёта,
-    /// у кротов крупное низкое тело, у гномов мелкое.
+    /// Враги отличаются цветом и размером. Высоту над поверхностью не трогаем:
+    /// раньше я её поднимал, и мыши начинали летать над головой вместо укуса.
     /// </summary>
     private static void StyleEnemies(StoryTheme theme)
     {
         foreach (MouseEnemy mouse in Object.FindObjectsByType<MouseEnemy>(
                      FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
-            mouse.surfaceLift = theme.EnemyLift;
-
-            Transform visual = mouse.transform.Find("Visual") ?? mouse.transform.Find("Body");
+            Transform visual = mouse.transform.Find("Visual");
 
             if (visual != null)
             {
                 visual.localScale = Vector3.one * theme.EnemyScale;
-            }
-            else
-            {
-                mouse.transform.localScale = Vector3.one * theme.EnemyScale;
             }
 
             foreach (Renderer renderer in mouse.GetComponentsInChildren<Renderer>(true))
@@ -223,6 +316,79 @@ public static class LevelDecor
         }
     }
 
+    /// <summary>Льдины и сугробы остаются ради катания, но перекрашиваются под
+    /// сказку, чтобы не выбиваться из мира.</summary>
+    private static void StyleSurfaces(StoryTheme theme)
+    {
+        Color ice = Color.Lerp(theme.Ground, Color.white, 0.55f);
+        Color snow = Color.Lerp(theme.Ground, Color.white, 0.30f);
+
+        foreach (Transform item in Object.FindObjectsByType<Transform>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (item == null || !item.gameObject.activeSelf)
+            {
+                continue;
+            }
+
+            Color color;
+
+            if (item.name.StartsWith("IcePatch", System.StringComparison.Ordinal))
+            {
+                color = ice;
+            }
+            else if (item.name.StartsWith("Snowdrift", System.StringComparison.Ordinal))
+            {
+                color = snow;
+            }
+            else
+            {
+                continue;
+            }
+
+            foreach (Renderer renderer in item.GetComponentsInChildren<Renderer>(true))
+            {
+                Tint(renderer, color);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Невидимый коллайдер-препятствие. Живёт отдельным объектом, чтобы радиус
+    /// не зависел от формы шипа или гриба.
+    /// </summary>
+    private static void AddObstacle(Transform root, Vector3 position, float radius)
+    {
+        GameObject obstacle = new GameObject("Obstacle",
+            typeof(SphereCollider), typeof(ObstacleCollision));
+
+        obstacle.transform.SetParent(root, false);
+        obstacle.transform.position = position;
+
+        obstacle.GetComponent<SphereCollider>().radius = Mathf.Max(0.35f, radius);
+    }
+
+    /// <summary>Деталь без коллайдера: только внешний вид.</summary>
+    private static void MakePart(Transform parent, string name, Vector3 localPosition,
+        Vector3 localScale, Color color)
+    {
+        GameObject part = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        part.name = name;
+        part.transform.SetParent(parent, false);
+        part.transform.localPosition = localPosition;
+        part.transform.localRotation = Quaternion.identity;
+        part.transform.localScale = localScale;
+
+        Collider collider = part.GetComponent<Collider>();
+
+        if (collider != null)
+        {
+            Object.Destroy(collider);
+        }
+
+        Tint(part.GetComponent<Renderer>(), color);
+    }
+
     private static void Tint(Renderer renderer, Color color)
     {
         if (renderer == null)
@@ -230,37 +396,90 @@ public static class LevelDecor
             return;
         }
 
-        Material material = renderer.material;
+        string key = color.ToString("F3");
+        Material material;
 
-        if (material.HasProperty("_BaseColor"))
+        if (!Materials.TryGetValue(key, out material))
         {
-            material.SetColor("_BaseColor", color);
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            material = new Material(shader);
+
+            if (material.HasProperty("_BaseColor"))
+            {
+                material.SetColor("_BaseColor", color);
+            }
+
+            if (material.HasProperty("_Color"))
+            {
+                material.SetColor("_Color", color);
+            }
+
+            Materials[key] = material;
         }
 
-        if (material.HasProperty("_Color"))
+        renderer.sharedMaterial = material;
+    }
+
+    // ------------------------------------------------------- растительность
+
+    /// <summary>Сколько предметов сажать в этой сказке.</summary>
+    private static int WantedCount(StoryTheme theme)
+    {
+        switch (theme.Props)
         {
-            material.SetColor("_Color", color);
+            case PropKind.Ice:
+                return 72;
+
+            case PropKind.Mushroom:
+                return 66;
+
+            case PropKind.Candy:
+                return 60;
+
+            default:
+                return theme.PropCount;
         }
     }
 
-    // -------------------------------------------------- растительность мира
-
+    /// <summary>
+    /// Растительность ровным поясом по шару.
+    ///
+    /// Высота считается сразу внутри нужной полосы: равные шаги по y дают равные
+    /// площади на сфере, поэтому плотность одинаковая везде. Раньше точки
+    /// перебирались сверху вниз и брались первые прошедшие фильтр — из-за этого
+    /// все предметы сбивались в верхний пояс, а низ шара пустовал.
+    /// </summary>
     private static int BuildFlora(Transform root, Vector3 center, float radius, StoryTheme theme)
     {
-        int placed = 0;
-        int attempts = 0;
+        const float GoldenAngle = 2.399963f;
 
-        while (placed < theme.PropCount && attempts < theme.PropCount * 40)
+        int wanted = WantedCount(theme);
+
+        // Верх полосы не доходит до полюса: там стоит центральный объект.
+        float yMax = Mathf.Cos(20f * Mathf.Deg2Rad);
+        float yMin = -0.20f;
+
+        for (int i = 0; i < wanted; i++)
         {
-            attempts++;
+            float t = (i + 0.5f) / wanted;
+            float y = Mathf.Lerp(yMax, yMin, t);
+            float ring = Mathf.Sqrt(Mathf.Max(0f, 1f - y * y));
+            float theta = i * GoldenAngle;
 
-            Vector3 dir = Random.onUnitSphere;
+            Vector3 dir = new Vector3(Mathf.Cos(theta) * ring, y, Mathf.Sin(theta) * ring).normalized;
 
-            // Полюс занят центральным объектом, низ — дорогой игрока.
-            if (Vector3.Angle(dir, Vector3.up) < 24f || dir.y < -0.25f)
+            Vector3 tangent = Vector3.Cross(dir, Vector3.up);
+
+            if (tangent.sqrMagnitude < 0.001f)
             {
-                continue;
+                tangent = Vector3.right;
             }
+
+            tangent.Normalize();
+            Vector3 bitangent = Vector3.Cross(dir, tangent).normalized;
+
+            dir += tangent * Random.Range(-0.02f, 0.02f) + bitangent * Random.Range(-0.02f, 0.02f);
+            dir.Normalize();
 
             Vector3 position = center + dir * (radius + 0.05f);
             Quaternion up = Quaternion.FromToRotation(Vector3.up, dir);
@@ -281,60 +500,139 @@ public static class LevelDecor
                     break;
             }
 
-            placed++;
+            // Коллайдер на каждый предмет: без него игрок проходит сквозь шип.
+            // Радиус чуть меньше самого предмета, чтобы касание было честным.
+            Vector3 up3 = up * Vector3.up;
+            AddObstacle(root, position + up3 * (1.1f * scale), 0.75f * scale);
         }
 
-        return placed;
+        return wanted;
     }
 
     /// <summary>Лёд: гранёная игла с белой макушкой.</summary>
     private static void IceCrystal(Transform root, Vector3 position, Quaternion up, float scale, StoryTheme theme)
     {
-        // up — кватернион поворота, поэтому направление получаем поворотом вектора вверх.
+        // up — кватернион поворота, поэтому направление получаем поворотом вектора.
         Vector3 n = up * Vector3.up;
 
         MakeCylinder(root, position + n * (1.6f * scale), up,
             new Vector3(0.30f * scale, 1.6f * scale, 0.30f * scale),
-            Color.Lerp(theme.CentralColor, Color.white, 0.35f), 6);
+            Color.Lerp(theme.CentralColor, Color.white, 0.35f));
 
         MakeCylinder(root, position + n * (3.5f * scale), up * Quaternion.Euler(0f, 20f, 6f),
-            new Vector3(0.14f * scale, 0.6f * scale, 0.14f * scale), Color.white, 6);
+            new Vector3(0.14f * scale, 0.6f * scale, 0.14f * scale), Color.white);
     }
 
-    /// <summary>Гриб: ножка и шляпка, иногда пара мелких рядом.</summary>
+    /// <summary>Гриб: ножка и шляпка.</summary>
     private static void MushroomCluster(Transform root, Vector3 position, Quaternion up, float scale, StoryTheme theme)
     {
         Vector3 n = up * Vector3.up;
         float stem = 0.75f * scale;
 
         MakeCylinder(root, position + n * stem, up,
-            new Vector3(0.20f * scale, stem, 0.20f * scale), new Color(0.92f, 0.88f, 0.76f), 8);
+            new Vector3(0.20f * scale, stem, 0.20f * scale), new Color(0.92f, 0.88f, 0.76f));
 
         MakeSphere(root, position + n * (stem * 2f + 0.12f * scale), up,
             new Vector3(0.78f * scale, 0.44f * scale, 0.78f * scale),
             Random.value > 0.5f ? theme.CentralColor : new Color(0.86f, 0.72f, 0.45f));
     }
 
-    /// <summary>Карамель: полосатый столбик с загнутым верхом и шариком.</summary>
+    /// <summary>Карамель: полосатый столбик и шарик сверху.</summary>
     private static void CandyCane(Transform root, Vector3 position, Quaternion up, float scale, StoryTheme theme)
     {
         Vector3 n = up * Vector3.up;
-        float[] heights = { 0.5f, 0.5f, 0.5f, 0.5f };
-        float y = 0f;
+        const int Segments = 4;
+        float segment = 0.5f * scale;
 
-        for (int i = 0; i < heights.Length; i++)
+        for (int i = 0; i < Segments; i++)
         {
             Color stripe = i % 2 == 0 ? Color.white : theme.CentralColor;
-            MakeCylinder(root, position + n * (y + heights[i] * 0.5f), up,
-                new Vector3(0.17f * scale, heights[i] * 0.5f * scale, 0.17f * scale), stripe, 10);
-            y += heights[i] * scale;
+
+            MakeCylinder(root, position + n * (segment * (i + 0.5f)), up,
+                new Vector3(0.17f * scale, segment * 0.5f, 0.17f * scale), stripe);
         }
 
-        MakeSphere(root, position + n * (y + 0.25f * scale), up,
+        MakeSphere(root, position + n * (segment * Segments + 0.25f * scale), up,
             new Vector3(0.42f * scale, 0.42f * scale, 0.20f * scale), theme.CentralColor);
     }
 
-    // ---------------------------------------------------------- монеты
+    // -------------------------------------------- катание: разгон и торможение
+
+    /// <summary>
+    /// Свои зоны под каждую сказку. В исходной сцене катание давали снег и лёд;
+    /// здесь то же самое своими словами: гладкая плита разгоняет, вязкое пятно
+    /// тормозит. У льда разгоняющих больше, у подвала — тормозящих.
+    /// </summary>
+    private static void BuildZones(Transform root, Vector3 center, float radius, StoryTheme theme)
+    {
+        switch (theme.Props)
+        {
+            case PropKind.Ice:
+                PlaceZones(root, center, radius, 6, new Color(0.78f, 0.94f, 1f), 1.6f, true, 1.1f);
+                PlaceZones(root, center, radius, 2, new Color(0.92f, 0.96f, 1f), 0.55f, false, 3.4f);
+                break;
+
+            case PropKind.Mushroom:
+                PlaceZones(root, center, radius, 3, new Color(0.55f, 0.95f, 0.65f), 1.45f, true, 1.1f);
+                PlaceZones(root, center, radius, 6, new Color(0.30f, 0.23f, 0.16f), 0.6f, false, 3.4f);
+                break;
+
+            case PropKind.Candy:
+                PlaceZones(root, center, radius, 4, new Color(1f, 0.72f, 0.85f), 1.5f, true, 1.1f);
+                PlaceZones(root, center, radius, 4, new Color(0.52f, 0.22f, 0.38f), 0.6f, false, 3.4f);
+                break;
+        }
+    }
+
+    private static void PlaceZones(Transform root, Vector3 center, float radius, int count,
+        Color color, float multiplier, bool boost, float phase)
+    {
+        const float GoldenAngle = 2.399963f;
+        float yMax = Mathf.Cos(28f * Mathf.Deg2Rad);
+        float yMin = -0.10f;
+
+        for (int i = 0; i < count; i++)
+        {
+            float y = Mathf.Lerp(yMax, yMin, (i + 0.5f) / count);
+            float ring = Mathf.Sqrt(Mathf.Max(0f, 1f - y * y));
+            float theta = phase + i * GoldenAngle;
+
+            Vector3 dir = new Vector3(Mathf.Cos(theta) * ring, y, Mathf.Sin(theta) * ring).normalized;
+            Vector3 position = center + dir * (radius + 0.18f);
+            Quaternion up = Quaternion.FromToRotation(Vector3.up, dir);
+
+            GameObject pad = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            pad.name = boost ? "BoostPad" : "SlowPatch";
+            pad.transform.SetParent(root, false);
+            pad.transform.position = position;
+            pad.transform.rotation = up;
+            pad.transform.localScale = new Vector3(3.4f, 0.10f, 3.4f);
+
+            Tint(pad.GetComponent<Renderer>(), color);
+
+            Collider collider = pad.GetComponent<Collider>();
+
+            if (collider != null)
+            {
+                collider.isTrigger = true;
+            }
+
+            if (boost)
+            {
+                SpeedBoost component = pad.AddComponent<SpeedBoost>();
+                component.boostMultiplier = multiplier;
+                component.duration = 8f;
+            }
+            else
+            {
+                SlowZone component = pad.AddComponent<SlowZone>();
+                component.slowMultiplier = multiplier;
+                component.duration = 4f;
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- монеты
 
     private static int SpawnCoins(Transform root, Vector3 center, float radius)
     {
@@ -343,33 +641,46 @@ public static class LevelDecor
 
         for (int i = 0; i < CoinCount; i++)
         {
-            Vector3 dir = Random.onUnitSphere;
+            float t = (i + 0.5f) / CoinCount;
+            float y = Mathf.Lerp(0.85f, -0.15f, t);
+            float ring = Mathf.Sqrt(Mathf.Max(0f, 1f - y * y));
+            float theta = i * 2.399963f;
 
-            if (Vector3.Angle(dir, Vector3.up) < 18f)
-            {
-                dir = new Vector3(dir.x, Mathf.Abs(dir.y) + 0.4f, dir.z).normalized;
-            }
-
+            Vector3 dir = new Vector3(Mathf.Cos(theta) * ring, y, Mathf.Sin(theta) * ring).normalized;
             Vector3 position = center + dir * (radius + 1.2f);
             Quaternion align = Quaternion.FromToRotation(Vector3.up, dir);
 
             GameObject go = new GameObject("Coin", typeof(SphereCollider), typeof(StoryCoin));
             go.transform.SetParent(root, false);
             go.transform.position = position;
-            go.transform.rotation = align * Quaternion.Euler(90f, 0f, 0f);
+            go.transform.rotation = align;
+            go.transform.localScale = Vector3.one * 0.8f;
 
             SphereCollider trigger = go.GetComponent<SphereCollider>();
             trigger.isTrigger = true;
             trigger.radius = 1.8f;
 
-            GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            disc.transform.SetParent(go.transform, false);
-            disc.transform.localPosition = Vector3.zero;
-            disc.transform.localRotation = Quaternion.identity;
-            disc.transform.localScale = new Vector3(1.2f, 0.07f, 1.2f);
+            // Монета: плоский диск с ободком и рельефом. Spin повёрнут на 90 градусов,
+            // поэтому диск встаёт вертикально, и StoryCoin крутит его как колесо.
+            GameObject spin = new GameObject("Spin");
+            spin.transform.SetParent(go.transform, false);
+            spin.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
 
-            Object.Destroy(disc.GetComponent<Collider>());
-            Tint(disc.GetComponent<Renderer>(), new Color(1f, 0.84f, 0.28f));
+            Color rimColor = new Color(0.78f, 0.55f, 0.14f);
+            Color faceColor = new Color(1f, 0.83f, 0.30f);
+            Color reliefColor = new Color(1f, 0.94f, 0.66f);
+
+            MakePart(spin.transform, "Rim", Vector3.zero,
+                new Vector3(1.16f, 0.05f, 1.16f), rimColor);
+
+            MakePart(spin.transform, "Face", Vector3.zero,
+                new Vector3(1.02f, 0.075f, 1.02f), faceColor);
+
+            MakePart(spin.transform, "Relief", Vector3.zero,
+                new Vector3(0.34f, 0.10f, 0.34f), reliefColor);
+
+            MakePart(spin.transform, "Notch", new Vector3(0f, 0.045f, 0.30f),
+                new Vector3(0.14f, 0.055f, 0.42f), rimColor);
 
             go.GetComponent<StoryCoin>().progressAmount = step;
         }
@@ -377,7 +688,7 @@ public static class LevelDecor
         return CoinCount;
     }
 
-    // ------------------------------------------------------ центральный объект
+    // ------------------------------------------------- центральный объект
 
     private static void BuildCentral(Transform root, Vector3 center, float radius, StoryTheme theme)
     {
@@ -397,6 +708,9 @@ public static class LevelDecor
                 BuildHouse(root, basePosition, theme);
                 break;
         }
+
+        // Центральный объект тоже смертелен: это главная преграда мира.
+        AddObstacle(root, basePosition + Vector3.up * 4f, 4.2f);
     }
 
     private static void BuildSpire(Transform root, Vector3 basePosition, StoryTheme theme)
@@ -408,9 +722,11 @@ public static class LevelDecor
         for (int i = 0; i < widths.Length; i++)
         {
             float half = heights[i] * 0.5f;
+
             MakeCylinder(root, basePosition + Vector3.up * (y + half), Quaternion.Euler(0f, i * 24f, 0f),
                 new Vector3(widths[i], half, widths[i]),
-                Color.Lerp(theme.CentralColor, Color.white, i * 0.18f), 8);
+                Color.Lerp(theme.CentralColor, Color.white, i * 0.18f));
+
             y += heights[i];
         }
 
@@ -421,7 +737,7 @@ public static class LevelDecor
     private static void BuildMushroom(Transform root, Vector3 basePosition, StoryTheme theme)
     {
         MakeCylinder(root, basePosition + Vector3.up * 3.5f, Quaternion.identity,
-            new Vector3(1.5f, 3.5f, 1.5f), new Color(0.94f, 0.90f, 0.80f), 12);
+            new Vector3(1.5f, 3.5f, 1.5f), new Color(0.94f, 0.90f, 0.80f));
 
         MakeSphere(root, basePosition + Vector3.up * 7.6f, Quaternion.identity,
             new Vector3(6.2f, 2.6f, 6.2f), theme.CentralColor);
@@ -430,6 +746,7 @@ public static class LevelDecor
         {
             float angle = i * (360f / 7f) * Mathf.Deg2Rad;
             Vector3 offset = new Vector3(Mathf.Cos(angle) * 3.6f, 8.2f, Mathf.Sin(angle) * 3.6f);
+
             MakeSphere(root, basePosition + offset, Quaternion.identity,
                 new Vector3(0.7f, 0.25f, 0.7f), Color.white);
         }
@@ -440,7 +757,7 @@ public static class LevelDecor
         MakeCube(root, basePosition + Vector3.up * 3f, Quaternion.identity,
             new Vector3(7f, 6f, 7f), new Color(0.90f, 0.72f, 0.50f));
 
-        // Крыша: плоская плита с выступом и труба. Поворот куба дал бы ромб.
+        // Крыша — плоская плита с выступом; поворот куба дал бы ромб.
         MakeCube(root, basePosition + Vector3.up * 7.4f, Quaternion.identity,
             new Vector3(8f, 2.8f, 8f), theme.CentralColor);
 
@@ -454,28 +771,28 @@ public static class LevelDecor
             new Vector3(1.4f, 1.4f, 0.3f), new Color(1f, 0.93f, 0.72f));
     }
 
-    // ------------------------------------------------------------- примитивы
+    // ------------------------------------------------------------ примитивы
 
     private static void MakeCylinder(Transform root, Vector3 position, Quaternion rotation,
-        Vector3 scale, Color color, int sides = 12)
+        Vector3 scale, Color color)
     {
-        Make(PrimitiveType.Cylinder, root, position, rotation, scale, color, sides);
+        Make(PrimitiveType.Cylinder, root, position, rotation, scale, color);
     }
 
     private static void MakeSphere(Transform root, Vector3 position, Quaternion rotation,
         Vector3 scale, Color color)
     {
-        Make(PrimitiveType.Sphere, root, position, rotation, scale, color, 0);
+        Make(PrimitiveType.Sphere, root, position, rotation, scale, color);
     }
 
     private static void MakeCube(Transform root, Vector3 position, Quaternion rotation,
         Vector3 scale, Color color)
     {
-        Make(PrimitiveType.Cube, root, position, rotation, scale, color, 0);
+        Make(PrimitiveType.Cube, root, position, rotation, scale, color);
     }
 
     private static void Make(PrimitiveType type, Transform root, Vector3 position,
-        Quaternion rotation, Vector3 scale, Color color, int sides)
+        Quaternion rotation, Vector3 scale, Color color)
     {
         GameObject go = GameObject.CreatePrimitive(type);
         go.transform.SetParent(root, false);

@@ -15,7 +15,9 @@ public class AmmoWidget : MonoBehaviour
 
         for (int i = 0; i < slots.Length; i++)
         {
-            slots[i].sprite = i < shooter.Ammo ? HudSprites.Disc : HudSprites.Ring;
+            bool loaded = i < shooter.Ammo;
+            slots[i].sprite = loaded ? HudSprites.Disc : HudSprites.Ring;
+            slots[i].color = loaded ? AmmoSkin.Color : new Color(1f, 1f, 1f, 0.30f);
         }
     }
 }

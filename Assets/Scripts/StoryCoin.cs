@@ -1,8 +1,8 @@
 using UnityEngine;
 
 /// <summary>
-/// Монета — то, что собирают в нехи праздничных сказках вместо игрушек.
-/// Наполняет шкалу так же, как игрушка наполняла ёлку, и добавляет монет в кошелёк.
+/// Монета — то, что собирают в сказках вместо игрушек. Наполняет шкалу так же,
+/// как игрушка наполняла ёлку, добавляет монету в кошелёк и в счётчик раунда.
 /// Крутится, чтобы её было видно издалека.
 /// </summary>
 public class StoryCoin : Collectible
@@ -15,7 +15,9 @@ public class StoryCoin : Collectible
 
     private void Update()
     {
-        transform.Rotate(Vector3.up * 150f * Time.deltaTime, Space.Self);
+        // Вращение вокруг нормали поверхности: диск, повёрнутый внутри на 90 градусов,
+        // крутится как колесо, а не лежит плашмя.
+        transform.Rotate(Vector3.up * 210f * Time.deltaTime, Space.Self);
     }
 
     protected override void OnCollect(PlayerMovement player)
@@ -33,5 +35,6 @@ public class StoryCoin : Collectible
         }
 
         CoinWallet.Add(walletCoins);
+        CoinHud.Add(1);
     }
 }

@@ -31,11 +31,13 @@ public class LetterSpawner : MonoBehaviour
             CreateLetter(i, planet.position + placed[count] * (planetRadius + surfaceLift), font);
             count++;
         }
+
+        Debug.Log("[Щелкунчик] Букв на планете: " + count + " | LetterSpawner v3");
     }
 
     /// <summary>
-    /// Гасит буквы, оставшиеся от прошлого раунда или от старых этапов. Без этого
-    /// на планете лежат два набора, и собранная буква помечает чужую позицию.
+    /// Гасит буквы, оставшиеся от прошлого раунда или от старых этапов: иначе на
+    /// планете лежат два набора, и собранная буква помечает чужую позицию.
     /// </summary>
     private static void ClearOldLetters()
     {
@@ -86,31 +88,47 @@ public class LetterSpawner : MonoBehaviour
 
         SphereCollider trigger = root.AddComponent<SphereCollider>();
         trigger.isTrigger = true;
-        trigger.radius = 1.2f;
+        trigger.radius = 1.6f;
 
         GameObject ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         ball.name = "Ball";
         ball.transform.SetParent(root.transform, false);
-        ball.transform.localScale = Vector3.one * 1.6f;
+        ball.transform.localScale = Vector3.one * 2.2f;
         Destroy(ball.GetComponent<Collider>());
         ball.GetComponent<Renderer>().material = MakeMaterial(PhraseProgress.ColorOf(index));
 
         GameObject labelObject = new GameObject("Label");
         labelObject.transform.SetParent(root.transform, false);
+
         TextMesh label = labelObject.AddComponent<TextMesh>();
         label.text = PhraseProgress.Phrase[index].ToString();
         label.font = font;
         label.fontSize = 96;
-        label.characterSize = 0.14f;
+
+        // Крупнее прежнего: раньше буква была меньше шара и терялась в небе.
+        label.characterSize = 0.30f;
         label.anchor = TextAnchor.MiddleCenter;
         label.alignment = TextAlignment.Center;
-        label.color = Color.white;
+
+        // Цвет подбираем по небу: белым по светлому буква не видна.
+        label.color = LabelColor();
         labelObject.GetComponent<MeshRenderer>().sharedMaterial = font.material;
 
         LetterPickup pickup = root.AddComponent<LetterPickup>();
         pickup.phrase = phrase;
         pickup.index = index;
         pickup.label = label;
+    }
+
+    /// <summary>
+    /// Белый на тёмных сказках, тёмный на светлых.
+    /// </summary>
+    private static Color LabelColor()
+    {
+        Color sky = StoryTheme.At(StoryProgress.Current).Sky;
+        float luminance = 0.2126f * sky.r + 0.7152f * sky.g + 0.0722f * sky.b;
+
+        return luminance > 0.55f ? new Color(0.05f, 0.06f, 0.10f) : Color.white;
     }
 
     private static Material MakeMaterial(Color color)

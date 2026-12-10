@@ -32,8 +32,15 @@ public class MouseEnemy : MonoBehaviour
     [Tooltip("Сколько единиц шкалы Ёлки-2 крадёт мышь (одна игрушка).")]
     public float stealAmount = 5f;
 
+    [Tooltip("Пауза между укусами, секунд. Без неё мышь, застрявшая внутри игрока, списывала монеты каждый кадр.")]
+    public float biteCooldown = 1.2f;
+
+    [Tooltip("Ближе этого угла мышь не подходит: иначе залезает внутрь игрока.")]
+    public float keepDistanceAngle = 6f;
+
     private Vector3 surfaceDir;
     private bool chasing;
+    private float nextBiteTime;
 
     private void Start()
     {
@@ -85,7 +92,7 @@ public class MouseEnemy : MonoBehaviour
             Vector3 rotAxis = Vector3.Cross(surfaceDir, playerDir);
             float angle = Vector3.Angle(surfaceDir, playerDir);
 
-            if (rotAxis.sqrMagnitude < 0.000001f || angle < 0.01f)
+            if (rotAxis.sqrMagnitude < 0.000001f || angle < keepDistanceAngle)
             {
                 motion = Vector3.zero;
             }
@@ -146,7 +153,7 @@ public class MouseEnemy : MonoBehaviour
     {
         PlayerMovement player = other.GetComponentInParent<PlayerMovement>();
 
-        if (player == null)
+        if (player == null || Time.time < nextBiteTime)
         {
             return;
         }
@@ -169,7 +176,9 @@ public class MouseEnemy : MonoBehaviour
             return;
         }
 
-        AudioManager.Play(AudioManager.Sfx.Bite);
-        Vanish();
+        // Укусила и сразу сбежала. Раньше мышь оставалась внутри игрока и
+        // срабатывала повторно каждый кадр, списывая монеты подряд.
+        nextBiteTime = Time.time + biteCooldown;
+        Burst();
     }
 }

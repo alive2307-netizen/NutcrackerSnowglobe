@@ -1,3 +1,4 @@
+# Unity
 [Ll]ibrary/
 [Tt]emp/
 [Oo]bj/
@@ -6,25 +7,29 @@
 [Ll]ogs/
 [Uu]ser[Ss]ettings/
 [Mm]emoryCaptures/
-[Rr]ecordings/
 
+# Автогенерация IDE
 .vs/
 .idea/
 .vscode/
-.DS_Store
-
 *.csproj
+*.unityproj
 *.sln
-*.slnx
 *.suo
 *.user
+*.userprefs
 *.pidb
 *.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
 
-*.apk
-*.aab
-*.unitypackage
+# Временное от Unity
 sysinfo.txt
+*.stackdump
+crashlytics-build.properties
 
-# путь к редактору Unity, найденный tools/find_unity.sh --save
-tools/unity_path.txt
+# macOS
+.DS_Store
