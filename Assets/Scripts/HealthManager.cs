@@ -51,7 +51,7 @@ public class HealthManager : MonoBehaviour
 
             if (GameManager.Instance != null)
             {
-                GameManager.Instance.GameOverByTheft("Мыши украли больше игрушек, чем вы собрали");
+                GameManager.Instance.GameOverByTheft(StoryTheme.At(StoryProgress.Current).StealReason);
             }
 
             return true;

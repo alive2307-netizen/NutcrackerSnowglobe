@@ -1,6 +1,14 @@
 using UnityEngine;
 using UnityEngine.UI;
 
+/// <summary>
+/// Строка букв и учёт собранного.
+///
+/// Фраза захватывается ОДИН раз, в Awake, и дальше не перечитывается. Раньше
+/// свойство читало PlayerPrefs при каждом обращении: буквы на планете были
+/// расставлены по старой фразе, а запись в слот брала новую, поэтому собранная
+/// «Г» превращалась в «В».
+/// </summary>
 public class PhraseProgress : MonoBehaviour
 {
     private static readonly Color[] Palette =
@@ -15,12 +23,25 @@ public class PhraseProgress : MonoBehaviour
 
     public Text[] slots;
 
+    private static string captured;
+    private static PhraseProgress active;
+
     private bool[] found;
     private int collected;
 
-    /// Фраза текущей сказки. Слотов в сцене должно хватать на самую длинную
-    /// фразу из StoryLevel — сейчас это 13 символов.
-    public static string Phrase => StoryLevel.At(StoryProgress.Current).Phrase;
+    /// <summary>Фраза текущего раунда. Фиксируется при загрузке сцены.</summary>
+    public static string Phrase
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(captured))
+            {
+                captured = StoryLevel.At(StoryProgress.Current).Phrase;
+            }
+
+            return captured;
+        }
+    }
 
     public static int LetterCount
     {
@@ -48,19 +69,44 @@ public class PhraseProgress : MonoBehaviour
 
     private void Awake()
     {
-        string phrase = Phrase;
-        found = new bool[slots.Length];
-
-        if (phrase.Length > slots.Length)
+        // В сцене может оказаться несколько таких компонентов от старых этапов.
+        // Второй начал бы писать в те же слоты своими индексами.
+        if (active != null && active != this)
         {
-            Debug.LogWarning("[Щелкунчик] В фразе " + phrase.Length + " символов, а слотов "
-                + slots.Length + ". Запустите Nutcracker/Apply Stage 35 заново.");
+            Debug.LogWarning("[Щелкунчик] Второй PhraseProgress отключён: " + name);
+            enabled = false;
+            return;
+        }
+
+        active = this;
+
+        captured = StoryLevel.At(StoryProgress.Current).Phrase;
+
+        string text = captured;
+
+        found = new bool[slots != null ? slots.Length : 0];
+
+        if (slots == null)
+        {
+            Debug.LogWarning("[Щелкунчик] У PhraseProgress не заданы slots");
+            return;
+        }
+
+        if (text.Length > slots.Length)
+        {
+            Debug.LogWarning("[Щелкунчик] В фразе " + text.Length
+                + " символов, а слотов " + slots.Length + ". Запустите Nutcracker/Apply Stage 35 заново.");
         }
 
         for (int i = 0; i < slots.Length; i++)
         {
-            bool inside = i < phrase.Length;
-            bool space = inside && phrase[i] == ' ';
+            if (slots[i] == null)
+            {
+                continue;
+            }
+
+            bool inside = i < text.Length;
+            bool space = inside && text[i] == ' ';
 
             slots[i].gameObject.SetActive(inside);
             slots[i].text = space ? "" : "_";
@@ -70,13 +116,25 @@ public class PhraseProgress : MonoBehaviour
 
     public void Collect(int charIndex)
     {
+        if (found == null || slots == null)
+        {
+            return;
+        }
+
         if (charIndex < 0 || charIndex >= found.Length || charIndex >= slots.Length || found[charIndex])
+        {
+            return;
+        }
+
+        if (slots[charIndex] == null)
         {
             return;
         }
 
         found[charIndex] = true;
         collected++;
+
+        // Берём символ из той же строки, по которой расставлялись буквы.
         slots[charIndex].text = Phrase[charIndex].ToString();
         slots[charIndex].color = ColorOf(charIndex);
 

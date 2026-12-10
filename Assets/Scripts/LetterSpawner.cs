@@ -14,6 +14,8 @@ public class LetterSpawner : MonoBehaviour
 
     private void Start()
     {
+        ClearOldLetters();
+
         Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         Vector3[] placed = new Vector3[PhraseProgress.LetterCount];
         int count = 0;
@@ -28,6 +30,22 @@ public class LetterSpawner : MonoBehaviour
             placed[count] = RandomFreeDirection(placed, count);
             CreateLetter(i, planet.position + placed[count] * (planetRadius + surfaceLift), font);
             count++;
+        }
+    }
+
+    /// <summary>
+    /// Гасит буквы, оставшиеся от прошлого раунда или от старых этапов. Без этого
+    /// на планете лежат два набора, и собранная буква помечает чужую позицию.
+    /// </summary>
+    private static void ClearOldLetters()
+    {
+        foreach (LetterPickup pickup in Object.FindObjectsByType<LetterPickup>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (pickup != null)
+            {
+                Object.Destroy(pickup.gameObject);
+            }
         }
     }
 

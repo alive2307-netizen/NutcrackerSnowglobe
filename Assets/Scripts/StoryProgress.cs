@@ -13,7 +13,11 @@ public static class StoryProgress
     public static int Current => Mathf.Clamp(PlayerPrefs.GetInt(CurrentKey, 0), 0, StoryLevel.Count - 1);
 
     /// Сколько сказок пройдено. Первая открыта всегда.
-    public static int Unlocked => Mathf.Clamp(PlayerPrefs.GetInt(UnlockedKey, 1), 1, StoryLevel.Count);
+    /// <summary>
+    /// По умолчанию открыты все сказки: это разные места, а не награда за
+    /// прохождение. Прогресс по-прежнему сохраняется в Complete().
+    /// </summary>
+    public static int Unlocked => Mathf.Clamp(PlayerPrefs.GetInt(UnlockedKey, StoryLevel.Count), 1, StoryLevel.Count);
 
     /// Засчитывает победу: следующая сказка открывается и становится текущей.
     public static void Complete(int index)

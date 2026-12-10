@@ -52,6 +52,7 @@ public class GameManager : MonoBehaviour
         Time.timeScale = 1f;
 
         LevelDirector.Apply(StoryProgress.Current);
+        LevelDecor.Apply(StoryProgress.Current);
         StoryBanner.Show();
         SetState(GameState.Menu);
 
@@ -150,7 +151,7 @@ public class GameManager : MonoBehaviour
 
         if (health != null && health.CurrentHealth >= health.maxHealth)
         {
-            Win("Фраза собрана и ёлка украшена");
+            Win(StoryTheme.At(StoryProgress.Current).WinReason);
         }
     }
 
@@ -212,6 +213,17 @@ public class GameManager : MonoBehaviour
     }
 
     public void Restart()
+    {
+        startAfterReload = true;
+        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+    }
+
+    /// <summary>
+    /// Перезагружает сцену и сразу начинает раунд. Нужно при смене сказки: мир
+    /// строится в Awake, то есть только при загрузке, а без флага игрок после
+    /// перезагрузки оставался в меню и должен был выбирать сказку заново.
+    /// </summary>
+    public void ReloadAndStart()
     {
         startAfterReload = true;
         SceneManager.LoadScene(SceneManager.GetActiveScene().name);

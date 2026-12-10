@@ -2,16 +2,20 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Экран выбора сказки, как выбор локации в раннерах: игрок жмёт Play и попадает
-/// на карточки. Строится в коде, сцену не трогает. Закрытые сказки видны, но
-/// не открываются — так понятно, что впереди ещё три.
+/// Экран выбора сказки, как выбор локации в раннерах: игрок жмёт Play и видит
+/// карточки. Строится в коде на канвасе, сцену не трогает.
+///
+/// Канвас в проекте портретный — 1080x1920, поэтому карточки идут столбцом,
+/// а не в ряд: четыре по 400 в ширину дали бы 1720 при доступных 1080.
 /// </summary>
 public static class StorySelect
 {
     private const string PanelName = "StorySelectPanel";
-    private const float CardWidth = 400f;
-    private const float CardHeight = 430f;
-    private const float CardGap = 40f;
+
+    private const float CardWidth = 900f;
+    private const float CardHeight = 250f;
+    private const float CardGap = 30f;
+    private const float TopCardY = 500f;
 
     private static readonly Color Backdrop = new Color(0.04f, 0.06f, 0.11f, 0.98f);
     private static readonly Color CardOpen = new Color(0.16f, 0.23f, 0.35f, 1f);
@@ -19,7 +23,7 @@ public static class StorySelect
     private static readonly Color CardLocked = new Color(0.11f, 0.12f, 0.15f, 1f);
     private static readonly Color Gold = new Color(1f, 0.85f, 0.4f);
     private static readonly Color Dim = new Color(0.72f, 0.76f, 0.84f);
-    private static readonly Color Locked = new Color(0.45f, 0.47f, 0.52f);
+    private static readonly Color Muted = new Color(0.45f, 0.47f, 0.52f);
 
     private static GameObject panel;
     private static GameManager game;
@@ -56,6 +60,7 @@ public static class StorySelect
         }
     }
 
+    /// <summary>Перекрашивает карточки под текущий прогресс.</summary>
     public static void Refresh()
     {
         if (panel == null)
@@ -68,6 +73,15 @@ public static class StorySelect
         if (grid == null)
         {
             return;
+        }
+
+        Text hint = panel.transform.Find("Hint") != null
+            ? panel.transform.Find("Hint").GetComponent<Text>()
+            : null;
+
+        if (hint != null)
+        {
+            hint.text = "Открыто " + StoryProgress.Unlocked + " из " + StoryLevel.Count;
         }
 
         for (int i = 0; i < grid.childCount && i < StoryLevel.Count; i++)
@@ -83,20 +97,23 @@ public static class StorySelect
                 background.color = !unlocked ? CardLocked : current ? CardCurrent : CardOpen;
             }
 
-            Text name = card.Find("Name") != null ? card.Find("Name").GetComponent<Text>() : null;
-            Text status = card.Find("Status") != null ? card.Find("Status").GetComponent<Text>() : null;
-
-            if (name != null)
-            {
-                name.color = unlocked ? Gold : Locked;
-            }
+            Text status = Child<Text>(card, "Status");
 
             if (status != null)
             {
-                status.text = !unlocked ? "Закрыто" : current ? "Выбрана" : "Выбрать";
-                status.color = unlocked ? Gold : Locked;
+                status.text = !unlocked
+                    ? "Закрыто"
+                    : current ? "Выбрана" : "Выбрать";
+
+                status.color = unlocked ? Gold : Muted;
             }
         }
+    }
+
+    private static T Child<T>(Transform parent, string name) where T : Component
+    {
+        Transform found = parent.Find(name);
+        return found != null ? found.GetComponent<T>() : null;
     }
 
     private static void Build()
@@ -119,11 +136,11 @@ public static class StorySelect
         Stretch(panel.GetComponent<RectTransform>());
         panel.GetComponent<Image>().color = Backdrop;
 
-        AddText(panel.transform, "Title", "Выбери сказку", 64, Gold,
-            new Vector2(0f, 340f), new Vector2(1200f, 90f));
+        AddText(panel.transform, "Title", "Выбери сказку", 56, Gold,
+            new Vector2(0f, 820f), new Vector2(980f, 80f), TextAnchor.MiddleCenter);
 
-        AddText(panel.transform, "Hint", "Открыто " + StoryProgress.Unlocked + " из " + StoryLevel.Count, 32, Dim,
-            new Vector2(0f, 275f), new Vector2(900f, 50f));
+        AddText(panel.transform, "Hint", "", 30, Dim,
+            new Vector2(0f, 755f), new Vector2(980f, 50f), TextAnchor.MiddleCenter);
 
         GameObject grid = new GameObject("Grid", typeof(RectTransform));
         grid.transform.SetParent(panel.transform, false);
@@ -132,15 +149,17 @@ public static class StorySelect
         gridRect.anchorMin = new Vector2(0.5f, 0.5f);
         gridRect.anchorMax = new Vector2(0.5f, 0.5f);
         gridRect.pivot = new Vector2(0.5f, 0.5f);
-        gridRect.anchoredPosition = new Vector2(0f, 20f);
-        gridRect.sizeDelta = new Vector2(StoryLevel.Count * CardWidth + (StoryLevel.Count - 1) * CardGap, CardHeight);
+        gridRect.anchoredPosition = Vector2.zero;
+        gridRect.sizeDelta = new Vector2(CardWidth, StoryLevel.Count * CardHeight + (StoryLevel.Count - 1) * CardGap);
 
         for (int i = 0; i < StoryLevel.Count; i++)
         {
             BuildCard(grid.transform, i);
         }
 
-        GameObject back = AddButton(panel.transform, "Back", "Назад", 36, new Vector2(0f, -330f), new Vector2(300f, 80f));
+        GameObject back = AddButton(panel.transform, "Back", "Назад", 34,
+            new Vector2(0f, -700f), new Vector2(360f, 84f));
+
         back.GetComponent<Button>().onClick.AddListener(Close);
     }
 
@@ -148,9 +167,7 @@ public static class StorySelect
     {
         StoryLevel level = StoryLevel.At(index);
         bool unlocked = index < StoryProgress.Unlocked;
-
-        float offset = index - (StoryLevel.Count - 1) * 0.5f;
-        Vector2 position = new Vector2(offset * (CardWidth + CardGap), 0f);
+        float y = TopCardY - index * (CardHeight + CardGap);
 
         GameObject card = new GameObject("Card" + index, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         card.transform.SetParent(parent, false);
@@ -159,25 +176,29 @@ public static class StorySelect
         rect.anchorMin = new Vector2(0.5f, 0.5f);
         rect.anchorMax = new Vector2(0.5f, 0.5f);
         rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = position;
+        rect.anchoredPosition = new Vector2(0f, y);
         rect.sizeDelta = new Vector2(CardWidth, CardHeight);
 
         Image background = card.GetComponent<Image>();
-        background.color = unlocked ? CardOpen : CardLocked;
+        Color tint = StoryTheme.At(index).Ground;
+        background.color = unlocked ? Color.Lerp(CardOpen, tint, 0.30f) : CardLocked;
 
-        AddText(card.transform, "Name", level.Name, 40, unlocked ? Gold : Locked,
-            new Vector2(0f, 140f), new Vector2(CardWidth - 40f, 110f));
+        AddText(card.transform, "Name", level.Name, 40, unlocked ? Gold : Muted,
+            new Vector2(-160f, 55f), new Vector2(560f, 70f), TextAnchor.MiddleLeft);
 
-        AddText(card.transform, "Phrase", "«" + level.Phrase + "»", 30, unlocked ? Color.white : Locked,
-            new Vector2(0f, 45f), new Vector2(CardWidth - 40f, 70f));
+        AddText(card.transform, "Phrase", "«" + level.Phrase + "»", 28, unlocked ? Color.white : Muted,
+            new Vector2(-160f, -20f), new Vector2(560f, 60f), TextAnchor.MiddleLeft);
+
+        StoryTheme theme = StoryTheme.At(index);
 
         AddText(card.transform, "Stats",
-            "Мышь " + level.ChaseSpeed.ToString("0") + " · кража "
-            + level.StealAmount.ToString("0") + " · ёлка " + level.MaxHealth.ToString("0"),
-            26, unlocked ? Dim : Locked, new Vector2(0f, -25f), new Vector2(CardWidth - 40f, 60f));
+            theme.Holiday
+                ? "Праздничный режим · ёлка, игрушки, гирлянды"
+                : "Монеты вместо игрушек · " + theme.CentralName.ToLower(),
+            24, unlocked ? Dim : Muted, new Vector2(-160f, -82f), new Vector2(620f, 50f), TextAnchor.MiddleLeft);
 
-        Text status = AddText(card.transform, "Status", unlocked ? "Выбрать" : "Закрыто",
-            32, unlocked ? Gold : Locked, new Vector2(0f, -140f), new Vector2(CardWidth - 40f, 60f));
+        AddText(card.transform, "Status", unlocked ? "Выбрать" : "Закрыто",
+            30, unlocked ? Gold : Muted, new Vector2(300f, 0f), new Vector2(260f, 70f), TextAnchor.MiddleCenter);
 
         if (!unlocked)
         {
@@ -189,13 +210,12 @@ public static class StorySelect
 
         ColorBlock colors = button.colors;
         colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(1.15f, 1.15f, 1.15f, 1f);
-        colors.pressedColor = new Color(0.8f, 0.8f, 0.8f, 1f);
+        colors.highlightedColor = new Color(1.18f, 1.18f, 1.18f, 1f);
+        colors.pressedColor = new Color(0.78f, 0.78f, 0.78f, 1f);
         button.colors = colors;
 
         int chosen = index;
         button.onClick.AddListener(delegate { Choose(chosen); });
-        status.raycastTarget = false;
     }
 
     private static void Choose(int index)
@@ -205,9 +225,10 @@ public static class StorySelect
             return;
         }
 
-        StoryBanner.Show();
-        Close();
-        game.StartRound();
+        // Мир строится в GameManager.Awake, то есть один раз при загрузке сцены.
+        // Без перезагрузки остался бы реквизит прошлой сказки. Флаг внутри
+        // ReloadAndStart запускает раунд сразу, иначе игрок снова попадал в меню.
+        game.ReloadAndStart();
     }
 
     private static GameObject AddButton(Transform parent, string name, string label, int fontSize,
@@ -229,14 +250,13 @@ public static class StorySelect
         Button button = go.GetComponent<Button>();
         button.targetGraphic = image;
 
-        Text text = AddText(go.transform, "Label", label, fontSize, Gold, Vector2.zero, size);
-        text.raycastTarget = false;
+        AddText(go.transform, "Label", label, fontSize, Gold, Vector2.zero, size, TextAnchor.MiddleCenter);
 
         return go;
     }
 
     private static Text AddText(Transform parent, string name, string value, int fontSize, Color color,
-        Vector2 position, Vector2 size)
+        Vector2 position, Vector2 size, TextAnchor alignment)
     {
         GameObject go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         go.transform.SetParent(parent, false);
@@ -253,7 +273,7 @@ public static class StorySelect
         text.fontSize = fontSize;
         text.text = value;
         text.color = color;
-        text.alignment = TextAnchor.MiddleCenter;
+        text.alignment = alignment;
         text.horizontalOverflow = HorizontalWrapMode.Wrap;
         text.verticalOverflow = VerticalWrapMode.Truncate;
         text.raycastTarget = false;

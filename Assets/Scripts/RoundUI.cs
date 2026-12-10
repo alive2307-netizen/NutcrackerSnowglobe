@@ -101,7 +101,8 @@ public class RoundUI : MonoBehaviour
 
         coinsText.text = "Монеты: " + CoinWallet.Coins + "   Побед: " + RecordBook.Wins;
         reviveCoinButton.interactable = CoinWallet.Coins >= GameManager.ReviveCost;
-        healthText.text = "Ёлка: " + Mathf.CeilToInt(health.CurrentHealth) + " / " + Mathf.CeilToInt(health.maxHealth);
+        healthText.text = StoryTheme.At(StoryProgress.Current).ProgressName + ": "
+            + Mathf.CeilToInt(health.CurrentHealth) + " / " + Mathf.CeilToInt(health.maxHealth);
     }
 
     private string WinSummary()
