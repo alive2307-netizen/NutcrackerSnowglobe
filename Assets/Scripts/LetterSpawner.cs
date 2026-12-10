@@ -12,11 +12,13 @@ public class LetterSpawner : MonoBehaviour
     [Tooltip("Минимальный угол между буквами по поверхности планеты, градусов.")]
     public float minSeparation = 28f;
 
+    [Tooltip("Высота объёмной буквы в мировых единицах.")]
+    public float letterHeight = 3.4f;
+
     private void Start()
     {
         ClearOldLetters();
 
-        Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         Vector3[] placed = new Vector3[PhraseProgress.LetterCount];
         int count = 0;
 
@@ -28,16 +30,16 @@ public class LetterSpawner : MonoBehaviour
             }
 
             placed[count] = RandomFreeDirection(placed, count);
-            CreateLetter(i, planet.position + placed[count] * (planetRadius + surfaceLift), font);
+            CreateLetter(i, placed[count]);
             count++;
         }
 
-        Debug.Log("[Щелкунчик] Букв на планете: " + count + " | LetterSpawner v3");
+        Debug.Log("[Щелкунчик] Букв на планете: " + count + " | LetterSpawner v4");
     }
 
     /// <summary>
-    /// Гасит буквы, оставшиеся от прошлого раунда или от старых этапов: иначе на
-    /// планете лежат два набора, и собранная буква помечает чужую позицию.
+    /// Гасит буквы от прошлого раунда: иначе на планете лежат два набора, и
+    /// собранная буква помечает чужую позицию.
     /// </summary>
     private static void ClearOldLetters()
     {
@@ -81,71 +83,39 @@ public class LetterSpawner : MonoBehaviour
         return best;
     }
 
-    private void CreateLetter(int index, Vector3 position, Font font)
+    private void CreateLetter(int index, Vector3 normal)
     {
+        Vector3 position = planet.position + normal * (planetRadius + surfaceLift);
+
         GameObject root = new GameObject("Letter_" + PhraseProgress.Phrase[index]);
         root.transform.position = position;
 
+        // Нормаль шара становится локальным «верхом»: буква стоит вертикально.
+        root.transform.rotation = Quaternion.FromToRotation(Vector3.up, normal);
+
         SphereCollider trigger = root.AddComponent<SphereCollider>();
         trigger.isTrigger = true;
-        trigger.radius = 1.6f;
+        trigger.radius = letterHeight * 0.8f;
 
-        GameObject ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        ball.name = "Ball";
-        ball.transform.SetParent(root.transform, false);
-        ball.transform.localScale = Vector3.one * 2.2f;
-        Destroy(ball.GetComponent<Collider>());
-        ball.GetComponent<Renderer>().material = MakeMaterial(PhraseProgress.ColorOf(index));
+        LetterMesh3D.Build(PhraseProgress.Phrase[index], root.transform, letterHeight, LetterColor());
 
-        GameObject labelObject = new GameObject("Label");
-        labelObject.transform.SetParent(root.transform, false);
-
-        TextMesh label = labelObject.AddComponent<TextMesh>();
-        label.text = PhraseProgress.Phrase[index].ToString();
-        label.font = font;
-        label.fontSize = 96;
-
-        // Крупнее прежнего: раньше буква была меньше шара и терялась в небе.
-        label.characterSize = 0.30f;
-        label.anchor = TextAnchor.MiddleCenter;
-        label.alignment = TextAlignment.Center;
-
-        // Цвет подбираем по небу: белым по светлому буква не видна.
-        label.color = LabelColor();
-        labelObject.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+        LetterSpin spin = root.AddComponent<LetterSpin>();
+        spin.speed = 40f;
 
         LetterPickup pickup = root.AddComponent<LetterPickup>();
         pickup.phrase = phrase;
         pickup.index = index;
-        pickup.label = label;
+
+        // Плоская надпись больше не нужна: буква объёмная и вращается сама.
+        pickup.label = null;
     }
 
-    /// <summary>
-    /// Белый на тёмных сказках, тёмный на светлых.
-    /// </summary>
-    private static Color LabelColor()
+    /// <summary>Белый на тёмных сказках, тёмный на светлых.</summary>
+    private static Color LetterColor()
     {
         Color sky = StoryTheme.At(StoryProgress.Current).Sky;
         float luminance = 0.2126f * sky.r + 0.7152f * sky.g + 0.0722f * sky.b;
 
-        return luminance > 0.55f ? new Color(0.05f, 0.06f, 0.10f) : Color.white;
-    }
-
-    private static Material MakeMaterial(Color color)
-    {
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-        Material material = new Material(shader);
-
-        if (material.HasProperty("_BaseColor"))
-        {
-            material.SetColor("_BaseColor", color);
-        }
-
-        if (material.HasProperty("_Color"))
-        {
-            material.SetColor("_Color", color);
-        }
-
-        return material;
+        return luminance > 0.55f ? new Color(0.05f, 0.06f, 0.10f) : new Color(1f, 0.93f, 0.72f);
     }
 }
