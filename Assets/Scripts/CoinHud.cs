@@ -2,25 +2,36 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Счётчик собранных за раунд монет в правом верхнем углу. Строит свой Canvas,
-/// поэтому от разметки сцены не зависит. При сборе значение подпрыгивает и
-/// вспыхивает золотым, при краже мышью — краснеет.
+/// Счётчик собранного за раунд в левом верхнем углу.
+///
+/// Без рамки: только значок, число и множитель. Плашка убрана, потому что она
+/// налезала на фразу, которую собирает игрок, и вообще перекрывала обзор.
+///
+/// Что считать — зависит от сказки: в праздничном дворе собирают игрушки, в
+/// остальных монеты.
 /// </summary>
 public class CoinHud : MonoBehaviour
 {
+    private const float Width = 200f;
+    private const float Height = 70f;
+
     private static CoinHud instance;
 
-    private Text label;
-    private RectTransform pill;
-    private Image background;
     private int collected;
-    private float pulseUntil;
     private float flashUntil;
-    private bool visible;
-    private GameState previousState;
+    private Text countLabel;
+    private Text multiplierLabel;
+    private CanvasGroup group;
 
-    private static readonly Color Gold = new Color(1f, 0.85f, 0.4f);
-    private static readonly Color Alarm = new Color(1f, 0.45f, 0.35f);
+    private bool holiday;
+    private bool tracked;
+    private ToyPickup[] toys;
+    private int toysAtStart;
+
+    private static readonly Color Gold = new Color(1f, 0.84f, 0.34f);
+    private static readonly Color Alarm = new Color(1f, 0.42f, 0.32f);
+
+    public static int Collected => instance != null ? instance.collected : 0;
 
     public static void Add(int amount)
     {
@@ -32,7 +43,7 @@ public class CoinHud : MonoBehaviour
         }
 
         hud.collected = Mathf.Max(0, hud.collected + amount);
-        hud.pulseUntil = Time.unscaledTime + 0.28f;
+        hud.flashUntil = Time.unscaledTime + 0.25f;
         hud.Refresh();
     }
 
@@ -46,10 +57,8 @@ public class CoinHud : MonoBehaviour
         }
 
         hud.collected = Mathf.Max(0, hud.collected - amount);
-        hud.flashUntil = Time.unscaledTime + 0.5f;
+        hud.flashUntil = Time.unscaledTime + 0.45f;
         hud.Refresh();
-
-        Debug.Log("[Щелкунчик] Мышь утащила монету. Осталось: " + hud.collected);
     }
 
     public static void ResetCount()
@@ -78,8 +87,10 @@ public class CoinHud : MonoBehaviour
 
     private void Build()
     {
+        holiday = StoryTheme.At(StoryProgress.Current).Holiday;
+
         GameObject canvasObject = new GameObject("CoinHudCanvas",
-            typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            typeof(Canvas), typeof(CanvasScaler));
 
         canvasObject.transform.SetParent(transform, false);
 
@@ -92,59 +103,150 @@ public class CoinHud : MonoBehaviour
         scaler.referenceResolution = new Vector2(1080f, 1920f);
         scaler.matchWidthOrHeight = 0.5f;
 
-        GameObject pillObject = new GameObject("Pill",
-            typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        group = canvasObject.AddComponent<CanvasGroup>();
+        group.blocksRaycasts = false;
+        group.interactable = false;
 
-        pillObject.transform.SetParent(canvasObject.transform, false);
+        // Контейнер без фона: только раскладка в строку.
+        GameObject rowObject = new GameObject("Row",
+            typeof(RectTransform), typeof(HorizontalLayoutGroup));
 
-        pill = pillObject.GetComponent<RectTransform>();
-        pill.anchorMin = new Vector2(1f, 1f);
-        pill.anchorMax = new Vector2(1f, 1f);
-        pill.pivot = new Vector2(1f, 1f);
-        pill.anchoredPosition = new Vector2(-24f, -24f);
-        pill.sizeDelta = new Vector2(320f, 96f);
+        rowObject.transform.SetParent(canvasObject.transform, false);
 
-        background = pillObject.GetComponent<Image>();
-        background.color = new Color(0.06f, 0.09f, 0.15f, 0.72f);
+        RectTransform row = rowObject.GetComponent<RectTransform>();
+        row.anchorMin = new Vector2(0f, 1f);
+        row.anchorMax = new Vector2(0f, 1f);
+        row.pivot = new Vector2(0f, 1f);
+        row.anchoredPosition = new Vector2(30f, -26f);
+        row.sizeDelta = new Vector2(Width, Height);
 
-        GameObject textObject = new GameObject("Label",
-            typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        HorizontalLayoutGroup layout = rowObject.GetComponent<HorizontalLayoutGroup>();
+        layout.childAlignment = TextAnchor.MiddleLeft;
+        layout.spacing = 8f;
+        layout.padding = new RectOffset(0, 0, 0, 0);
+        layout.childForceExpandWidth = false;
+        layout.childForceExpandHeight = false;
+        layout.childControlWidth = false;
+        layout.childControlHeight = false;
 
-        textObject.transform.SetParent(pillObject.transform, false);
-
-        RectTransform textRect = textObject.GetComponent<RectTransform>();
-        textRect.anchorMin = Vector2.zero;
-        textRect.anchorMax = Vector2.one;
-        textRect.offsetMin = Vector2.zero;
-        textRect.offsetMax = Vector2.zero;
-
-        label = textObject.GetComponent<Text>();
-        label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        label.fontSize = 40;
-        label.alignment = TextAnchor.MiddleCenter;
-        label.color = Gold;
-        label.raycastTarget = false;
-        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        Badge(row.transform);
+        countLabel = Label(row.transform, "0", 42, Gold);
+        multiplierLabel = Label(row.transform, "x1", 24, new Color(1f, 0.92f, 0.68f));
 
         Refresh();
-        SetVisible(false);
+    }
+
+    /// <summary>Значок: золотой кружок у монеты, красный скруглённый у игрушки.</summary>
+    private void Badge(Transform parent)
+    {
+        GameObject go = new GameObject("Badge",
+            typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+
+        go.transform.SetParent(parent, false);
+
+        RectTransform rect = go.GetComponent<RectTransform>();
+        rect.sizeDelta = new Vector2(34f, 34f);
+
+        Image image = go.GetComponent<Image>();
+        image.sprite = holiday ? UiSkin.Rounded : UiSkin.Circle;
+        image.color = holiday ? new Color(0.88f, 0.22f, 0.30f) : Gold;
+        image.raycastTarget = false;
+
+        if (holiday)
+        {
+            image.type = Image.Type.Sliced;
+        }
+    }
+
+    private Text Label(Transform parent, string value, int size, Color color)
+    {
+        GameObject go = new GameObject("Label",
+            typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+
+        go.transform.SetParent(parent, false);
+
+        Text text = go.GetComponent<Text>();
+        text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        text.text = value;
+        text.fontSize = size;
+        text.color = color;
+        text.alignment = TextAnchor.MiddleLeft;
+        text.raycastTarget = false;
+        text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        text.verticalOverflow = VerticalWrapMode.Overflow;
+
+        RectTransform rect = go.GetComponent<RectTransform>();
+        rect.sizeDelta = new Vector2(size > 30 ? 62f : 48f, Height);
+
+        return text;
+    }
+
+    /// <summary>Множитель растёт ступенями: x1 до десяти, дальше x2 и так до x5.</summary>
+    private static int Multiplier(int count)
+    {
+        return Mathf.Clamp(1 + count / 10, 1, 5);
     }
 
     private void Refresh()
     {
-        if (label != null)
+        if (countLabel != null)
         {
-            label.text = "Монеты: " + collected;
+            countLabel.text = collected.ToString();
+        }
+
+        if (multiplierLabel != null)
+        {
+            multiplierLabel.text = "x" + Multiplier(collected);
         }
     }
 
-    private void SetVisible(bool value)
+    /// <summary>
+    /// В праздничном дворе собирают игрушки, и они не зовут CoinHud.Add: считаем
+    /// по исчезнувшим объектам.
+    /// </summary>
+    private void TrackToys()
     {
-        visible = value;
-
-        if (pill != null)
+        if (tracked || !holiday)
         {
-            pill.gameObject.SetActive(value);
+            return;
+        }
+
+        tracked = true;
+        toys = Object.FindObjectsByType<ToyPickup>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        toysAtStart = 0;
+
+        foreach (ToyPickup toy in toys)
+        {
+            if (toy != null && toy.gameObject.activeSelf)
+            {
+                toysAtStart++;
+            }
+        }
+    }
+
+    private void PollToys()
+    {
+        if (!holiday || toys == null)
+        {
+            return;
+        }
+
+        int alive = 0;
+
+        foreach (ToyPickup toy in toys)
+        {
+            if (toy != null && toy.gameObject.activeSelf)
+            {
+                alive++;
+            }
+        }
+
+        int taken = toysAtStart - alive;
+
+        if (taken > 0 && taken != collected)
+        {
+            collected = taken;
+            Refresh();
         }
     }
 
@@ -152,49 +254,29 @@ public class CoinHud : MonoBehaviour
     {
         GameManager manager = GameManager.Instance;
 
-        if (manager == null)
+        if (manager == null || group == null)
         {
-            SetVisible(false);
             return;
         }
 
         GameState state = manager.State;
+        bool visible = state == GameState.Running
+            || state == GameState.Countdown
+            || state == GameState.Defeat;
 
-        // Новый раунд начинается с отсчёта: счётчик обнуляется на переходе.
-        if (state == GameState.Countdown && previousState != GameState.Countdown)
-        {
-            collected = 0;
-            Refresh();
-        }
+        group.alpha = visible ? 1f : 0f;
 
-        previousState = state;
-
-        SetVisible(state == GameState.Running || state == GameState.Countdown || state == GameState.Defeat);
-
-        if (!visible || pill == null)
+        if (!visible)
         {
             return;
         }
 
-        float scale = 1f;
+        TrackToys();
+        PollToys();
 
-        if (Time.unscaledTime < pulseUntil)
+        if (countLabel != null)
         {
-            scale = 1.12f;
+            countLabel.color = Time.unscaledTime < flashUntil ? Alarm : Gold;
         }
-
-        if (background != null)
-        {
-            background.color = Time.unscaledTime < flashUntil
-                ? new Color(0.45f, 0.10f, 0.10f, 0.85f)
-                : new Color(0.06f, 0.09f, 0.15f, 0.72f);
-        }
-
-        if (label != null)
-        {
-            label.color = Time.unscaledTime < flashUntil ? Alarm : Gold;
-        }
-
-        pill.localScale = Vector3.one * scale;
     }
 }

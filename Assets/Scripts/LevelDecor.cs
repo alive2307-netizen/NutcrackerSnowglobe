@@ -93,7 +93,7 @@ public static class LevelDecor
             Random.state = saved;
         }
 
-        Debug.Log("[Щелкунчик] Построено: предметов " + flora + ", монет " + coins + " | LevelDecor v11");
+        Debug.Log("[Щелкунчик] Построено: предметов " + flora + ", монет " + coins + " | LevelDecor v12");
     }
 
     // ------------------------------------------------------------------- небо
@@ -509,51 +509,90 @@ public static class LevelDecor
         return wanted;
     }
 
-    /// <summary>Лёд: гранёная игла с белой макушкой.</summary>
+    /// <summary>
+    /// Лёд: гранёная игла, три малые иглы у основания и снежная шапка на острие.
+    /// Геометрия — тело вращения с шестью гранями, поэтому шип читается как
+    /// выточенный кристалл, а не как цилиндр.
+    /// </summary>
     private static void IceCrystal(Transform root, Vector3 position, Quaternion up, float scale, StoryTheme theme)
     {
-        // up — кватернион поворота, поэтому направление получаем поворотом вектора.
         Vector3 n = up * Vector3.up;
 
-        MakeCylinder(root, position + n * (1.6f * scale), up,
-            new Vector3(0.30f * scale, 1.6f * scale, 0.30f * scale),
-            Color.Lerp(theme.CentralColor, Color.white, 0.35f));
+        Color ice = Color.Lerp(theme.CentralColor, Color.white, 0.10f);
+        Color deep = Color.Lerp(theme.CentralColor, new Color(0.20f, 0.50f, 0.85f), 0.55f);
 
-        MakeCylinder(root, position + n * (3.5f * scale), up * Quaternion.Euler(0f, 20f, 6f),
-            new Vector3(0.14f * scale, 0.6f * scale, 0.14f * scale), Color.white);
+        MeshKit.Build("Shard", root, position, up, Vector3.one * scale,
+            PropShapes.IceShard, MeshKit.Mat(ice, 0.35f, 0.85f));
+
+        for (int i = 0; i < 3; i++)
+        {
+            Quaternion tilt = up * Quaternion.Euler(0f, i * 120f + 30f, 28f + i * 7f);
+
+            MeshKit.Build("ShardSmall" + i, root, position + n * (0.04f * scale), tilt,
+                Vector3.one * (scale * 0.72f), PropShapes.IceShardSmall,
+                MeshKit.Mat(deep, 0.25f, 0.80f));
+        }
+
+        MeshKit.Build("SnowCap", root, position + n * (3.02f * scale), up,
+            Vector3.one * (0.58f * scale), PropShapes.SnowBlob,
+            MeshKit.Mat(Color.white, 0f, 0.25f));
     }
 
-    /// <summary>Гриб: ножка и шляпка.</summary>
+    /// <summary>
+    /// Гриб: ножка с утолщением внизу, тёмные пластинки под шляпкой, выпуклая
+    /// шляпка и пятна на ней. Пятна неровные, поэтому шляпка не выглядит шаром.
+    /// </summary>
     private static void MushroomCluster(Transform root, Vector3 position, Quaternion up, float scale, StoryTheme theme)
     {
         Vector3 n = up * Vector3.up;
-        float stem = 0.75f * scale;
 
-        MakeCylinder(root, position + n * stem, up,
-            new Vector3(0.20f * scale, stem, 0.20f * scale), new Color(0.92f, 0.88f, 0.76f));
+        Color capColor = theme.CentralColor;
+        Color stemColor = new Color(0.95f, 0.91f, 0.82f);
+        Color gillColor = new Color(0.70f, 0.60f, 0.48f);
 
-        MakeSphere(root, position + n * (stem * 2f + 0.12f * scale), up,
-            new Vector3(0.78f * scale, 0.44f * scale, 0.78f * scale),
-            Random.value > 0.5f ? theme.CentralColor : new Color(0.86f, 0.72f, 0.45f));
+        MeshKit.Build("Stem", root, position, up, Vector3.one * scale,
+            PropShapes.MushroomStem, MeshKit.Mat(stemColor, 0f, 0.15f));
+
+        MeshKit.Build("Gills", root, position, up, Vector3.one * scale,
+            PropShapes.MushroomUnderside, MeshKit.Mat(gillColor, 0f, 0.10f));
+
+        MeshKit.Build("Cap", root, position, up, Vector3.one * scale,
+            PropShapes.MushroomCap, MeshKit.Mat(capColor, 0.18f, 0.35f));
+
+        for (int i = 0; i < 5; i++)
+        {
+            float angle = i * 2.399963f;
+            float radius = (0.52f + (i % 2) * 0.16f) * scale;
+
+            Vector3 offset = up * new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
+            Vector3 spot = position + n * ((2.06f + (i % 3) * 0.08f) * scale) + offset;
+
+            MeshKit.Build("Spot", root, spot, up,
+                Vector3.one * (0.24f * scale), PropShapes.SnowBlob,
+                MeshKit.Mat(Color.white, 0.10f, 0.20f));
+        }
     }
 
-    /// <summary>Карамель: полосатый столбик и шарик сверху.</summary>
+    /// <summary>
+    /// Карамель: спиральная трость из двух цветов, набранная капсулами, и шарик
+    /// на конце. Полосы идут по витку, поэтому издалека читается как леденец.
+    /// </summary>
     private static void CandyCane(Transform root, Vector3 position, Quaternion up, float scale, StoryTheme theme)
     {
         Vector3 n = up * Vector3.up;
-        const int Segments = 4;
-        float segment = 0.5f * scale;
 
-        for (int i = 0; i < Segments; i++)
-        {
-            Color stripe = i % 2 == 0 ? Color.white : theme.CentralColor;
+        Color light = new Color(1f, 0.97f, 0.93f);
+        Color dark = theme.CentralColor;
 
-            MakeCylinder(root, position + n * (segment * (i + 0.5f)), up,
-                new Vector3(0.17f * scale, segment * 0.5f, 0.17f * scale), stripe);
-        }
+        MeshKit.Build("CaneDark", root, position, up, Vector3.one * scale,
+            PropShapes.CaneDark, MeshKit.Mat(dark, 0.22f, 0.55f));
 
-        MakeSphere(root, position + n * (segment * Segments + 0.25f * scale), up,
-            new Vector3(0.42f * scale, 0.42f * scale, 0.20f * scale), theme.CentralColor);
+        MeshKit.Build("CaneLight", root, position, up, Vector3.one * scale,
+            PropShapes.CaneLight, MeshKit.Mat(light, 0.15f, 0.55f));
+
+        MeshKit.Build("Gem", root, position + n * (3.55f * scale), up,
+            Vector3.one * (0.50f * scale), PropShapes.SnowBlob,
+            MeshKit.Mat(dark, 0.30f, 0.60f));
     }
 
     // -------------------------------------------- катание: разгон и торможение

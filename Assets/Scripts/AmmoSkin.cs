@@ -1,6 +1,4 @@
-using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
 
 public enum AmmoKind
 {
@@ -9,23 +7,26 @@ public enum AmmoKind
 }
 
 /// <summary>
-/// Чем бросаются в мышей. Щелкунчик колет орехи, поэтому в сказках это орешки;
-/// снежки остаются только в исходном праздничном дворе.
+/// Чем бросаются в мышей: снежок в праздничном дворе, грецкий орех в сказках.
 ///
-/// Класс SnowballPickup не переименован намеренно: префаб в сцене ссылается на
-/// это имя, и переименование сломало бы ссылку. Внешний вид орешка собирается
-/// здесь из примитивов.
+/// Орех собран из одной неровной оболочки и жёстких рёбер: раньше это были
+/// наложенные друг на друга шары, и они читались как клякса. Шов по экватору,
+/// перегородка и два пояса рёбер задают узнаваемую форму.
 /// </summary>
 public static class AmmoSkin
 {
     private const string VisualName = "AmmoVisual";
 
     private static readonly Color SnowballColor = new Color(0.96f, 0.98f, 1f);
-    private static readonly Color ShellColor = new Color(0.64f, 0.40f, 0.19f);
-    private static readonly Color CapColor = new Color(0.36f, 0.21f, 0.09f);
-    private static readonly Color TipColor = new Color(0.28f, 0.16f, 0.07f);
+    private static readonly Color Shell = new Color(0.52f, 0.35f, 0.18f);
+    private static readonly Color ShellLight = new Color(0.63f, 0.46f, 0.25f);
+    private static readonly Color Ridge = new Color(0.36f, 0.22f, 0.10f);
+    private static readonly Color Seam = new Color(0.28f, 0.16f, 0.06f);
 
-    private static readonly Dictionary<string, Material> Materials = new Dictionary<string, Material>();
+    private static Mesh body;
+    private static Mesh tip;
+    private static Mesh belt;
+    private static Mesh beltWide;
 
     public static AmmoKind Kind
     {
@@ -39,13 +40,9 @@ public static class AmmoSkin
 
     public static Color Color
     {
-        get { return Kind == AmmoKind.Snowball ? SnowballColor : ShellColor; }
+        get { return Kind == AmmoKind.Snowball ? SnowballColor : Shell; }
     }
 
-    /// <summary>
-    /// В сказках каждый заряд получает вид орешка: скорлупа, шапочка и хвостик.
-    /// Старые рендеры гасим, чтобы белый шар не просвечивал сквозь скорлупу.
-    /// </summary>
     public static void PaintPickups()
     {
         Transform planet = FindPlanet();
@@ -95,7 +92,6 @@ public static class AmmoSkin
 
         foreach (Collider collider in root.GetComponentsInChildren<Collider>(true))
         {
-            // Триггер подбора оставляем: иначе заряд нельзя взять.
             if (!collider.isTrigger)
             {
                 collider.enabled = false;
@@ -114,76 +110,96 @@ public static class AmmoSkin
             visual.transform.rotation = Quaternion.FromToRotation(Vector3.up, up);
         }
 
-        MakeSphere(visual.transform, "Shell", Vector3.zero,
-            new Vector3(0.86f, 1f, 0.86f), ShellColor);
+        Quaternion basis = visual.transform.rotation;
 
-        MakeSphere(visual.transform, "Cap", new Vector3(0f, 0.46f, 0f),
-            new Vector3(0.92f, 0.42f, 0.92f), CapColor);
+        MeshKit.Build("Shell", visual.transform, visual.transform.position, basis,
+            new Vector3(1.00f, 0.92f, 1.00f), Body(), MeshKit.Mat(Shell, 0f, 0.35f));
 
-        MakeCylinder(visual.transform, "Stem", new Vector3(0f, 0.74f, 0f),
-            new Vector3(0.12f, 0.10f, 0.12f), TipColor);
+        MeshKit.Build("Seam", visual.transform, visual.transform.position, basis,
+            Vector3.one, Belt(), MeshKit.Mat(Seam, 0f, 0.30f));
 
-        MakeCylinder(visual.transform, "Tip", new Vector3(0f, -0.82f, 0f),
-            new Vector3(0.16f, 0.14f, 0.16f), TipColor);
+        MeshKit.Build("SeamCross", visual.transform, visual.transform.position,
+            basis * Quaternion.Euler(90f, 0f, 0f), Vector3.one,
+            BeltWide(), MeshKit.Mat(Ridge, 0f, 0.30f));
+
+        MeshKit.Build("RidgeA", visual.transform, visual.transform.position,
+            basis * Quaternion.Euler(32f, 0f, 0f), Vector3.one,
+            Belt(), MeshKit.Mat(ShellLight, 0f, 0.35f));
+
+        MeshKit.Build("RidgeB", visual.transform, visual.transform.position,
+            basis * Quaternion.Euler(-32f, 0f, 0f), Vector3.one,
+            Belt(), MeshKit.Mat(ShellLight, 0f, 0.35f));
+
+        GameObject top = MeshKit.Build("TipTop", visual.transform, visual.transform.position,
+            basis, Vector3.one, Tip(), MeshKit.Mat(Ridge, 0f, 0.30f));
+
+        top.transform.localPosition = new Vector3(0f, 0.46f, 0f);
+
+        GameObject bottom = MeshKit.Build("TipBottom", visual.transform, visual.transform.position,
+            basis * Quaternion.Euler(180f, 0f, 0f), Vector3.one, Tip(), MeshKit.Mat(Ridge, 0f, 0.30f));
+
+        bottom.transform.localPosition = new Vector3(0f, 0.46f, 0f);
     }
 
-    private static void MakeSphere(Transform parent, string name, Vector3 localPosition,
-        Vector3 localScale, Color color)
+    private static Mesh Body()
     {
-        Make(PrimitiveType.Sphere, parent, name, localPosition, localScale, color);
+        if (body == null)
+        {
+            body = MeshKit.Blob(0.10f, 4);
+        }
+
+        return body;
     }
 
-    private static void MakeCylinder(Transform parent, string name, Vector3 localPosition,
-        Vector3 localScale, Color color)
+    private static Mesh Tip()
     {
-        Make(PrimitiveType.Cylinder, parent, name, localPosition, localScale, color);
+        if (tip == null)
+        {
+            tip = MeshKit.Lathe(new[]
+            {
+                new Vector2(0.00f, 0.00f),
+                new Vector2(0.16f, 0.10f),
+                new Vector2(0.12f, 0.24f),
+                new Vector2(0.00f, 0.34f)
+            }, 10);
+        }
+
+        return tip;
     }
 
-    private static void Make(PrimitiveType type, Transform parent, string name,
-        Vector3 localPosition, Vector3 localScale, Color color)
+    /// <summary>Тонкий тор: тело вращения окружности, вынесенной от оси.</summary>
+    private static Mesh Belt()
     {
-        GameObject part = GameObject.CreatePrimitive(type);
-        part.name = name;
-        part.transform.SetParent(parent, false);
-        part.transform.localPosition = localPosition;
-        part.transform.localRotation = Quaternion.identity;
-        part.transform.localScale = localScale;
-
-        Collider collider = part.GetComponent<Collider>();
-
-        if (collider != null)
+        if (belt == null)
         {
-            Object.Destroy(collider);
+            belt = MeshKit.Lathe(TorusProfile(0.97f, 0.055f, 10), 26);
         }
 
-        part.GetComponent<Renderer>().sharedMaterial = MaterialFor(color);
+        return belt;
     }
 
-    private static Material MaterialFor(Color color)
+    private static Mesh BeltWide()
     {
-        string key = color.ToString("F3");
-        Material material;
-
-        if (Materials.TryGetValue(key, out material))
+        if (beltWide == null)
         {
-            return material;
+            beltWide = MeshKit.Lathe(TorusProfile(0.94f, 0.075f, 10), 26);
         }
 
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-        material = new Material(shader);
+        return beltWide;
+    }
 
-        if (material.HasProperty("_BaseColor"))
+    private static Vector2[] TorusProfile(float radius, float thickness, int steps)
+    {
+        Vector2[] points = new Vector2[steps + 1];
+
+        for (int i = 0; i <= steps; i++)
         {
-            material.SetColor("_BaseColor", color);
+            float angle = (float)i / steps * Mathf.PI * 2f;
+            points[i] = new Vector2(radius + Mathf.Cos(angle) * thickness,
+                Mathf.Sin(angle) * thickness);
         }
 
-        if (material.HasProperty("_Color"))
-        {
-            material.SetColor("_Color", color);
-        }
-
-        Materials[key] = material;
-        return material;
+        return points;
     }
 
     private static void TintAll(Transform root, Color color)
@@ -192,19 +208,16 @@ public static class AmmoSkin
         {
             if (renderer != null)
             {
-                renderer.sharedMaterial = MaterialFor(color);
+                renderer.sharedMaterial = MeshKit.Mat(color, 0f, 0.2f);
             }
         }
     }
 
-    /// <summary>
-    /// Переименовывает надписи на кнопках: «СНЕЖОК» превращается в «ОРЕШЕК».
-    /// </summary>
     public static void RenameButtons()
     {
         string label = Name.ToUpperInvariant();
 
-        foreach (Text text in Object.FindObjectsByType<Text>(
+        foreach (UnityEngine.UI.Text text in Object.FindObjectsByType<UnityEngine.UI.Text>(
                      FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             if (text != null && LooksLikeAmmo(text.text))

@@ -7,13 +7,15 @@ public class LetterSpawner : MonoBehaviour
     public Transform planet;
     public PhraseProgress phrase;
     public float planetRadius = 30f;
-    public float surfaceLift = 1.2f;
+
+    [Tooltip("Высота над поверхностью до центра буквы, м. Буква должна парить, а не тонуть.")]
+    public float surfaceLift = 2.4f;
 
     [Tooltip("Минимальный угол между буквами по поверхности планеты, градусов.")]
-    public float minSeparation = 28f;
+    public float minSeparation = 26f;
 
-    [Tooltip("Высота объёмной буквы в мировых единицах.")]
-    public float letterHeight = 3.4f;
+    [Tooltip("Высота буквы в мировых единицах. Меньше — заметнее и легче читается.")]
+    public float letterHeight = 1.9f;
 
     private void Start()
     {
@@ -34,13 +36,9 @@ public class LetterSpawner : MonoBehaviour
             count++;
         }
 
-        Debug.Log("[Щелкунчик] Букв на планете: " + count + " | LetterSpawner v4");
+        Debug.Log("[Щелкунчик] Букв на планете: " + count + " | LetterSpawner v7");
     }
 
-    /// <summary>
-    /// Гасит буквы от прошлого раунда: иначе на планете лежат два набора, и
-    /// собранная буква помечает чужую позицию.
-    /// </summary>
     private static void ClearOldLetters()
     {
         foreach (LetterPickup pickup in Object.FindObjectsByType<LetterPickup>(
@@ -89,33 +87,57 @@ public class LetterSpawner : MonoBehaviour
 
         GameObject root = new GameObject("Letter_" + PhraseProgress.Phrase[index]);
         root.transform.position = position;
-
-        // Нормаль шара становится локальным «верхом»: буква стоит вертикально.
         root.transform.rotation = Quaternion.FromToRotation(Vector3.up, normal);
+
+        // Нижний край буквы на 1.45 м выше поверхности: она висит, а не лежит.
+        float half = letterHeight * 0.5f;
+        float gap = surfaceLift - half;
 
         SphereCollider trigger = root.AddComponent<SphereCollider>();
         trigger.isTrigger = true;
-        trigger.radius = letterHeight * 0.8f;
+        trigger.radius = Mathf.Max(1.4f, half + 0.9f);
 
         LetterMesh3D.Build(PhraseProgress.Phrase[index], root.transform, letterHeight, LetterColor());
 
         LetterSpin spin = root.AddComponent<LetterSpin>();
-        spin.speed = 40f;
+        spin.speed = 34f;
+        spin.bobAmplitude = 0.26f;
+        spin.bobSpeed = 1.5f;
 
         LetterPickup pickup = root.AddComponent<LetterPickup>();
         pickup.phrase = phrase;
         pickup.index = index;
-
-        // Плоская надпись больше не нужна: буква объёмная и вращается сама.
         pickup.label = null;
+
+        Debug.Log("[Щелкунчик] Буква «" + PhraseProgress.Phrase[index] + "» над поверхностью на "
+            + gap.ToString("0.0") + " м");
     }
 
-    /// <summary>Белый на тёмных сказках, тёмный на светлых.</summary>
+    /// <summary>
+    /// Цвет берётся от земли, а не от неба: на белом шаре белая буква не видна.
+    /// </summary>
     private static Color LetterColor()
     {
-        Color sky = StoryTheme.At(StoryProgress.Current).Sky;
-        float luminance = 0.2126f * sky.r + 0.7152f * sky.g + 0.0722f * sky.b;
+        StoryTheme theme = StoryTheme.At(StoryProgress.Current);
 
-        return luminance > 0.55f ? new Color(0.05f, 0.06f, 0.10f) : new Color(1f, 0.93f, 0.72f);
+        if (theme.Holiday)
+        {
+            return new Color(0.86f, 0.11f, 0.16f);
+        }
+
+        switch (theme.Props)
+        {
+            case PropKind.Ice:
+                return new Color(0.10f, 0.18f, 0.72f);
+
+            case PropKind.Mushroom:
+                return new Color(1f, 0.70f, 0.12f);
+
+            case PropKind.Candy:
+                return new Color(0.38f, 0.06f, 0.52f);
+
+            default:
+                return new Color(1f, 0.84f, 0.25f);
+        }
     }
 }

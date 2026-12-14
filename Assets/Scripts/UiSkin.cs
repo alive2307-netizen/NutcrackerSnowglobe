@@ -3,17 +3,11 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Скруглённые панели меню. Спрайт рисуется кодом в 128 точек по формуле
-/// расстояния до края, поэтому углы гладкие при любом размере панели.
+/// Скруглённые панели меню и значки счётчика.
 ///
-/// Здесь СОЗНАТЕЛЬНО не создаются новые объекты: ни тени, ни рамки. В прошлой
-/// версии плашка рамки копировала якоря панели и растягивалась на её размер,
-/// а спрайт был сплошной заливкой — золото просвечивало через полупрозрачные
-/// панели и закрывало экран. Поэтому меняется только спрайт и тип заливки
-/// у уже существующих плашек.
-///
-/// Оформляются элементы с известными именами. Всё остальное — значки, шкалы,
-/// полоски зарядов, полноэкранные фоны — остаётся нетронутым.
+/// Меняются только спрайты у уже существующих плашек — новых объектов здесь не
+/// создаётся. Спрайты рисуются кодом: скруглённый прямоугольник и круг со
+/// сглаженным краем.
 /// </summary>
 public static class UiSkin
 {
@@ -28,14 +22,32 @@ public static class UiSkin
         "Restart", "Menu", "ReviveCoin", "ReviveAd", "GiveUp"
     };
 
-    private static Sprite rounded;
+    private static Sprite roundedSprite;
+    private static Sprite circleSprite;
+
+    public static Sprite Rounded
+    {
+        get
+        {
+            Ensure();
+
+            return roundedSprite;
+        }
+    }
+
+    public static Sprite Circle
+    {
+        get
+        {
+            Ensure();
+
+            return circleSprite;
+        }
+    }
 
     public static void Apply()
     {
-        EnsureSprite();
-
-        // Плашки от предыдущей версии: убираем, иначе золото останется висеть,
-        // пока сцена не перезагрузится.
+        Ensure();
         RemoveOldPlates();
 
         Canvas[] canvases = Object.FindObjectsByType<Canvas>(
@@ -81,12 +93,7 @@ public static class UiSkin
 
     private static void Style(Image image)
     {
-        if (image == null)
-        {
-            return;
-        }
-
-        if (!LooksLikePanel(image.gameObject.name))
+        if (image == null || !LooksLikePanel(image.gameObject.name))
         {
             return;
         }
@@ -98,13 +105,12 @@ public static class UiSkin
             return;
         }
 
-        // Полноэкранные заливки не трогаем ни при каких условиях.
         if (rect.rect.width >= Screen.width * 0.98f && rect.rect.height >= Screen.height * 0.98f)
         {
             return;
         }
 
-        image.sprite = rounded;
+        image.sprite = Rounded;
         image.type = Image.Type.Sliced;
         image.pixelsPerUnitMultiplier = 1f;
     }
@@ -137,43 +143,44 @@ public static class UiSkin
         return false;
     }
 
-    private static void EnsureSprite()
+    private static void Ensure()
     {
-        if (rounded != null)
+        if (roundedSprite != null && circleSprite != null)
         {
             return;
         }
 
-        Texture2D texture = new Texture2D(TextureSize, TextureSize, TextureFormat.RGBA32, false);
+        roundedSprite = Build(TextureSize, CornerRadius, true);
+        circleSprite = Build(TextureSize, TextureSize / 2, false);
+    }
+
+    private static Sprite Build(int size, int radius, bool sliced)
+    {
+        Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
         texture.wrapMode = TextureWrapMode.Clamp;
         texture.filterMode = FilterMode.Bilinear;
         texture.hideFlags = HideFlags.DontSave;
 
-        Color32[] pixels = new Color32[TextureSize * TextureSize];
+        Color32[] pixels = new Color32[size * size];
 
-        for (int y = 0; y < TextureSize; y++)
+        for (int y = 0; y < size; y++)
         {
-            for (int x = 0; x < TextureSize; x++)
+            for (int x = 0; x < size; x++)
             {
-                float distance = RoundedDistance(x, y, TextureSize, CornerRadius);
+                float distance = RoundedDistance(x, y, size, radius);
                 float alpha = Mathf.Clamp01(-distance / SoftEdge);
-                pixels[y * TextureSize + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
+                pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
             }
         }
 
         texture.SetPixels32(pixels);
         texture.Apply();
 
-        rounded = Sprite.Create(texture,
-            new Rect(0f, 0f, texture.width, texture.height),
+        return Sprite.Create(texture, new Rect(0f, 0f, size, size),
             new Vector2(0.5f, 0.5f), 100f, 0u, SpriteMeshType.FullRect,
-            new Vector4(CornerRadius, CornerRadius, CornerRadius, CornerRadius));
+            sliced ? new Vector4(radius, radius, radius, radius) : Vector4.zero);
     }
 
-    /// <summary>
-    /// Расстояние до края скруглённого прямоугольника: внутри отрицательное,
-    /// снаружи положительное, ноль — ровно на границе.
-    /// </summary>
     private static float RoundedDistance(float x, float y, int size, int radius)
     {
         float half = size * 0.5f;

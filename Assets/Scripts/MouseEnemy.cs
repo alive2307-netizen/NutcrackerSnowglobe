@@ -1,17 +1,25 @@
 using UnityEngine;
 
+/// <summary>
+/// Мышь на поверхности шара. Патрулирует по кругу, замечает игрока в пределах
+/// detectAngle и начинает погоню.
+///
+/// Скорость погони считается от скорости игрока, а не берётся фиксированной:
+/// иначе мышь не догоняет ни на льду, ни под ускорением. Укус проверяется по
+/// расстоянию, поэтому контакт не зависит от формы триггеров.
+/// </summary>
 public class MouseEnemy : MonoBehaviour
 {
     [Tooltip("Центр планеты.")]
     public Transform planet;
 
-    [Tooltip("Радиус планеты SnowballPlanet, м.")]
+    [Tooltip("Радиус планеты, м.")]
     public float planetRadius = 30f;
 
     [Tooltip("Высота мыши над поверхностью, м.")]
     public float surfaceLift = 0.5f;
 
-    [Tooltip("Ось патрулирования: мышь бегает по большому кругу вокруг неё.")]
+    [Tooltip("Ось патрулирования.")]
     public Vector3 orbitAxis = Vector3.right;
 
     [Tooltip("Скорость патрулирования, градусов в секунду.")]
@@ -20,23 +28,29 @@ public class MouseEnemy : MonoBehaviour
     [Tooltip("Стартовый угол патрулирования, градусов.")]
     public float startAngle;
 
-    [Tooltip("Радиус обнаружения, градусов по поверхности шара. Внутри него мышь начинает погоню.")]
+    [Tooltip("Радиус обнаружения, градусов.")]
     public float detectAngle = 25f;
 
-    [Tooltip("Если игрок отъехал дальше этого угла, погоня прекращается.")]
+    [Tooltip("Если игрок уехал дальше этого угла, погоня прекращается.")]
     public float loseAngle = 45f;
 
-    [Tooltip("Скорость погони, градусов в секунду. Чуть выше базовой скорости игрока.")]
-    public float chaseSpeed = 21f;
+    [Tooltip("Минимальная скорость погони, градусов в секунду.")]
+    public float chaseSpeed = 26f;
 
-    [Tooltip("Сколько единиц шкалы Ёлки-2 крадёт мышь (одна игрушка).")]
+    [Tooltip("Во сколько раз мышь быстрее игрока в погоне.")]
+    public float chaseMargin = 1.45f;
+
+    [Tooltip("Предел скорости погони, градусов в секунду.")]
+    public float maxChaseSpeed = 160f;
+
+    [Tooltip("Сколько единиц шкалы крадёт мышь.")]
     public float stealAmount = 5f;
 
-    [Tooltip("Пауза между укусами, секунд. Без неё мышь, застрявшая внутри игрока, списывала монеты каждый кадр.")]
+    [Tooltip("Пауза между укусами, секунд.")]
     public float biteCooldown = 1.2f;
 
-    [Tooltip("Ближе этого угла мышь не подходит: иначе залезает внутрь игрока.")]
-    public float keepDistanceAngle = 6f;
+    [Tooltip("Расстояние, на котором мышь кусает, м.")]
+    public float biteRange = 2.4f;
 
     private Vector3 surfaceDir;
     private bool chasing;
@@ -61,15 +75,18 @@ public class MouseEnemy : MonoBehaviour
 
     private void Update()
     {
-        bool running = GameManager.Instance == null || GameManager.Instance.State == GameState.Running;
+        bool running = GameManager.Instance == null
+            || GameManager.Instance.State == GameState.Running;
+
         float dt = running ? Time.deltaTime : 0f;
         Vector3 center = planet.position;
+        PlayerMovement player = GameManager.Instance != null ? GameManager.Instance.player : null;
 
         Vector3 motion;
 
-        if (running && GameManager.Instance.player != null)
+        if (running && player != null)
         {
-            Vector3 playerDir = (GameManager.Instance.player.transform.position - center).normalized;
+            Vector3 playerDir = (player.transform.position - center).normalized;
             float toPlayer = Vector3.Angle(surfaceDir, playerDir);
 
             if (!chasing && toPlayer <= detectAngle)
@@ -86,20 +103,25 @@ public class MouseEnemy : MonoBehaviour
             chasing = false;
         }
 
-        if (chasing)
+        if (chasing && player != null)
         {
-            Vector3 playerDir = (GameManager.Instance.player.transform.position - center).normalized;
+            Vector3 playerDir = (player.transform.position - center).normalized;
             Vector3 rotAxis = Vector3.Cross(surfaceDir, playerDir);
             float angle = Vector3.Angle(surfaceDir, playerDir);
 
-            if (rotAxis.sqrMagnitude < 0.000001f || angle < keepDistanceAngle)
+            if (rotAxis.sqrMagnitude < 0.000001f || angle < 0.01f)
             {
                 motion = Vector3.zero;
             }
             else
             {
                 rotAxis.Normalize();
-                float step = Mathf.Min(chaseSpeed * dt, angle);
+
+                // Скорость привязана к игроку: мышь обязана его догнать, даже
+                // когда он разогнался на льду.
+                float speed = ChaseSpeed(player);
+                float step = Mathf.Min(speed * dt, angle);
+
                 surfaceDir = Quaternion.AngleAxis(step, rotAxis) * surfaceDir;
                 motion = Vector3.Cross(rotAxis, surfaceDir);
             }
@@ -118,6 +140,57 @@ public class MouseEnemy : MonoBehaviour
         {
             transform.rotation = Quaternion.LookRotation(motion.normalized, surfaceDir);
         }
+
+        if (running && player != null && Time.time >= nextBiteTime)
+        {
+            if (Vector3.Distance(transform.position, player.transform.position) <= biteRange)
+            {
+                Bite(player);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Скорость погони в градусах в секунду. Линейная скорость игрока
+    /// переводится в угловую через радиус шара и умножается на запас.
+    /// </summary>
+    private float ChaseSpeed(PlayerMovement player)
+    {
+        float speed = chaseSpeed;
+
+        if (player != null && planetRadius > 0.01f)
+        {
+            float playerDegrees = player.CurrentSpeed / planetRadius * Mathf.Rad2Deg;
+            speed = Mathf.Max(speed, playerDegrees * chaseMargin);
+        }
+
+        return Mathf.Min(speed, maxChaseSpeed);
+    }
+
+    private void Bite(PlayerMovement player)
+    {
+        HealthManager health = player.GetComponent<HealthManager>();
+
+        if (health == null)
+        {
+            return;
+        }
+
+        if (health.IsInvincible)
+        {
+            Burst();
+            return;
+        }
+
+        if (!health.Steal(stealAmount))
+        {
+            return;
+        }
+
+        // Укусила и сразу сбежала: иначе висит внутри игрока и списывает
+        // монеты каждый кадр.
+        nextBiteTime = Time.time + biteCooldown;
+        Burst();
     }
 
     public void Burst()
@@ -151,34 +224,16 @@ public class MouseEnemy : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
+        if (Time.time < nextBiteTime)
+        {
+            return;
+        }
+
         PlayerMovement player = other.GetComponentInParent<PlayerMovement>();
 
-        if (player == null || Time.time < nextBiteTime)
+        if (player != null)
         {
-            return;
+            Bite(player);
         }
-
-        HealthManager health = player.GetComponent<HealthManager>();
-
-        if (health == null)
-        {
-            return;
-        }
-
-        if (health.IsInvincible)
-        {
-            Burst();
-            return;
-        }
-
-        if (!health.Steal(stealAmount))
-        {
-            return;
-        }
-
-        // Укусила и сразу сбежала. Раньше мышь оставалась внутри игрока и
-        // срабатывала повторно каждый кадр, списывая монеты подряд.
-        nextBiteTime = Time.time + biteCooldown;
-        Burst();
     }
 }
