@@ -9,24 +9,29 @@ public enum AmmoKind
 /// <summary>
 /// Чем бросаются в мышей: снежок в праздничном дворе, грецкий орех в сказках.
 ///
-/// Орех собран из одной неровной оболочки и жёстких рёбер: раньше это были
-/// наложенные друг на друга шары, и они читались как клякса. Шов по экватору,
-/// перегородка и два пояса рёбер задают узнаваемую форму.
+/// Орех собран из неровной оболочки и жёстких рёбер: шов по экватору,
+/// перегородка, два пояса рёбер и заострённые кончики.
+///
+/// Каждый заряд обведён светящимся кольцом и покачивается — иначе его
+/// не отличить от препятствия на расстоянии.
 /// </summary>
 public static class AmmoSkin
 {
     private const string VisualName = "AmmoVisual";
 
     private static readonly Color SnowballColor = new Color(0.96f, 0.98f, 1f);
+    private static readonly Color SnowballGlow = new Color(0.55f, 0.90f, 1f);
     private static readonly Color Shell = new Color(0.52f, 0.35f, 0.18f);
     private static readonly Color ShellLight = new Color(0.63f, 0.46f, 0.25f);
     private static readonly Color Ridge = new Color(0.36f, 0.22f, 0.10f);
     private static readonly Color Seam = new Color(0.28f, 0.16f, 0.06f);
+    private static readonly Color NutGlow = new Color(1f, 0.72f, 0.22f);
 
     private static Mesh body;
     private static Mesh tip;
     private static Mesh belt;
     private static Mesh beltWide;
+    private static Mesh halo;
 
     public static AmmoKind Kind
     {
@@ -57,7 +62,7 @@ public static class AmmoSkin
 
             if (Kind == AmmoKind.Snowball)
             {
-                TintAll(pickup.transform, SnowballColor);
+                DressSnowball(pickup.transform, planet);
                 continue;
             }
 
@@ -99,16 +104,34 @@ public static class AmmoSkin
         }
     }
 
+    private static Quaternion Align(Transform parent, Transform planet)
+    {
+        if (planet == null)
+        {
+            return Quaternion.identity;
+        }
+
+        Vector3 up = (parent.position - planet.position).normalized;
+        return Quaternion.FromToRotation(Vector3.up, up);
+    }
+
+    private static void DressSnowball(Transform parent, Transform planet)
+    {
+        TintAll(parent, SnowballColor);
+
+        if (parent.Find(VisualName) != null)
+        {
+            return;
+        }
+
+        AddHalo(parent, Align(parent, planet), SnowballGlow);
+    }
+
     private static void BuildNut(Transform parent, Transform planet)
     {
         GameObject visual = new GameObject(VisualName);
         visual.transform.SetParent(parent, false);
-
-        if (planet != null)
-        {
-            Vector3 up = (parent.position - planet.position).normalized;
-            visual.transform.rotation = Quaternion.FromToRotation(Vector3.up, up);
-        }
+        visual.transform.rotation = Align(parent, planet);
 
         Quaternion basis = visual.transform.rotation;
 
@@ -139,6 +162,24 @@ public static class AmmoSkin
             basis * Quaternion.Euler(180f, 0f, 0f), Vector3.one, Tip(), MeshKit.Mat(Ridge, 0f, 0.30f));
 
         bottom.transform.localPosition = new Vector3(0f, 0.46f, 0f);
+
+        AddHalo(visual.transform, basis, NutGlow);
+    }
+
+    /// <summary>Светящееся кольцо: главный признак «это можно взять».</summary>
+    private static void AddHalo(Transform parent, Quaternion basis, Color color)
+    {
+        GameObject ring = MeshKit.Build("Halo", parent, parent.position, basis,
+            Vector3.one, Halo(), MeshKit.Mat(color, 3.2f, 0.6f));
+
+        AmmoGlow glow = parent.gameObject.GetComponent<AmmoGlow>();
+
+        if (glow == null)
+        {
+            glow = parent.gameObject.AddComponent<AmmoGlow>();
+        }
+
+        glow.ring = ring.transform;
     }
 
     private static Mesh Body()
@@ -167,7 +208,6 @@ public static class AmmoSkin
         return tip;
     }
 
-    /// <summary>Тонкий тор: тело вращения окружности, вынесенной от оси.</summary>
     private static Mesh Belt()
     {
         if (belt == null)
@@ -186,6 +226,16 @@ public static class AmmoSkin
         }
 
         return beltWide;
+    }
+
+    private static Mesh Halo()
+    {
+        if (halo == null)
+        {
+            halo = MeshKit.Lathe(TorusProfile(1.55f, 0.045f, 8), 32);
+        }
+
+        return halo;
     }
 
     private static Vector2[] TorusProfile(float radius, float thickness, int steps)

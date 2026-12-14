@@ -8,7 +8,16 @@ public abstract class Collectible : MonoBehaviour
     {
         PlayerMovement player = other.GetComponentInParent<PlayerMovement>();
 
-        if (player == null || GameManager.Instance == null || GameManager.Instance.State != GameState.Running)
+        if (player == null || GameManager.Instance == null)
+        {
+            return;
+        }
+
+        // Обратный отсчёт не мешает подбору: иначе первые три секунды раунда
+        // герой ходит мимо предметов, и они не срабатывают.
+        GameState state = GameManager.Instance.State;
+
+        if (state != GameState.Running && state != GameState.Countdown)
         {
             return;
         }

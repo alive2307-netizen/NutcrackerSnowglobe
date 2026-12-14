@@ -1,6 +1,13 @@
 using UnityEngine;
 using UnityEngine.UI;
 
+/// <summary>
+/// Кнопка магазина в главном меню.
+///
+/// Раньше она открывала собственную панель с одним счётчиком монет, а рядом
+/// появилась вторая кнопка от SkinShop — магазинов стало два. Теперь кнопка
+/// одна, и она открывает витрину скинов.
+/// </summary>
 public class ShopMenu : MonoBehaviour
 {
     public Button openButton;
@@ -8,26 +15,41 @@ public class ShopMenu : MonoBehaviour
     public GameObject panel;
     public Text coinsText;
 
-    private bool open;
-
     private void Awake()
     {
-        openButton.onClick.AddListener(() => open = true);
-        closeButton.onClick.AddListener(() => open = false);
+        if (panel != null)
+        {
+            panel.SetActive(false);
+        }
+
+        if (openButton != null)
+        {
+            openButton.onClick.AddListener(SkinShop.Open);
+        }
+
+        if (closeButton != null)
+        {
+            closeButton.onClick.AddListener(SkinShop.Close);
+        }
     }
 
     private void Update()
     {
-        bool menu = GameManager.Instance == null || GameManager.Instance.State == GameState.Menu;
+        bool inMenu = GameManager.Instance == null || GameManager.Instance.State == GameState.Menu;
 
-        openButton.gameObject.SetActive(menu);
-
-        if (!menu)
+        if (openButton != null)
         {
-            open = false;
+            openButton.gameObject.SetActive(inMenu);
         }
 
-        panel.SetActive(open);
-        coinsText.text = "Монеты: " + CoinWallet.Coins;
+        if (coinsText != null)
+        {
+            coinsText.text = "Монеты: " + CoinWallet.Coins;
+        }
+
+        if (panel != null && panel.activeSelf)
+        {
+            panel.SetActive(false);
+        }
     }
 }

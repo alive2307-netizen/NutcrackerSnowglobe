@@ -11,7 +11,7 @@ using UnityEngine;
 public static class LevelDecor
 {
     private const string ContainerName = "StoryDecor";
-    private const int CoinCount = 12;
+    private const int CoinCount = 22;
 
     /// <summary>
     /// Один материал на цвет, а не на объект. Иначе сотня примитивов создаёт сотню
@@ -93,7 +93,7 @@ public static class LevelDecor
             Random.state = saved;
         }
 
-        Debug.Log("[Щелкунчик] Построено: предметов " + flora + ", монет " + coins + " | LevelDecor v12");
+        Debug.Log("[Щелкунчик] Построено: предметов " + flora + ", монет " + coins + " | LevelDecor v13");
     }
 
     // ------------------------------------------------------------------- небо
@@ -428,13 +428,13 @@ public static class LevelDecor
         switch (theme.Props)
         {
             case PropKind.Ice:
-                return 72;
+                return 84;
 
             case PropKind.Mushroom:
-                return 66;
+                return 78;
 
             case PropKind.Candy:
-                return 60;
+                return 72;
 
             default:
                 return theme.PropCount;
@@ -456,8 +456,11 @@ public static class LevelDecor
         int wanted = WantedCount(theme);
 
         // Верх полосы не доходит до полюса: там стоит центральный объект.
-        float yMax = Mathf.Cos(20f * Mathf.Deg2Rad);
-        float yMin = -0.20f;
+        // Весь шар, кроме шапки под центральным объектом и узкой полосы
+        // у нижнего полюса: раньше предметы стояли только в верхней половине,
+        // и низ планеты пустовал.
+        float yMax = Mathf.Cos(18f * Mathf.Deg2Rad);
+        float yMin = -0.92f;
 
         for (int i = 0; i < wanted; i++)
         {
@@ -681,7 +684,7 @@ public static class LevelDecor
         for (int i = 0; i < CoinCount; i++)
         {
             float t = (i + 0.5f) / CoinCount;
-            float y = Mathf.Lerp(0.85f, -0.15f, t);
+            float y = Mathf.Lerp(0.90f, -0.90f, t);
             float ring = Mathf.Sqrt(Mathf.Max(0f, 1f - y * y));
             float theta = i * 2.399963f;
 

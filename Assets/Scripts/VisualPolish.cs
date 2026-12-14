@@ -3,8 +3,8 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// Подключает оформление без правок в существующие скрипты. Ставится один раз
-/// при загрузке сцены и повторяет работу при каждом переходе и перезапуске.
+/// Оформление сцены: свет, скруглённые панели, деревья, скин персонажа.
+/// Меню красит MenuOverhaul собственным ранним запуском, поэтому здесь его нет.
 /// </summary>
 public static class VisualPolish
 {
@@ -48,10 +48,6 @@ public class VisualPolishRunner : MonoBehaviour
         StartCoroutine(ApplySoon());
     }
 
-    /// <summary>
-    /// Ждём, пока отработают Awake и Start: мир строится в GameManager, буквы —
-    /// в LetterSpawner, и раньше этих методов трогать сцену бессмысленно.
-    /// </summary>
     private IEnumerator ApplySoon()
     {
         yield return null;
@@ -62,6 +58,7 @@ public class VisualPolishRunner : MonoBehaviour
         UiSkin.Apply();
         Foliage.Apply();
         PlayerRig.Attach();
+        NutcrackerSkins.Apply();
     }
 }
 
@@ -77,12 +74,7 @@ public static class PlayerRig
     {
         PlayerMovement player = Object.FindFirstObjectByType<PlayerMovement>();
 
-        if (player == null)
-        {
-            return;
-        }
-
-        if (player.GetComponent<PlayerAnimator>() != null)
+        if (player == null || player.GetComponent<PlayerAnimator>() != null)
         {
             return;
         }
@@ -101,21 +93,11 @@ public static class PlayerRig
 
         if (visual == null)
         {
-            string names = "";
-
-            foreach (Transform child in player.transform)
-            {
-                names += child.name + " ";
-            }
-
-            Debug.Log("[Щелкунчик] Модель персонажа не найдена, дети: " + names.Trim());
             return;
         }
 
         PlayerAnimator animator = player.gameObject.AddComponent<PlayerAnimator>();
         animator.visual = visual;
         animator.movement = player;
-
-        Debug.Log("[Щелкунчик] Анимация персонажа подключена к «" + visual.name + "»");
     }
 }

@@ -3,14 +3,15 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// Ставит Щелкунчика на свободное место.
+/// Ставит Щелкунчика на свободное место ещё до первого нарисованного кадра.
 ///
-/// Мир строится в GameManager.Awake, и предметы сажаются по всему шару без учёта
-/// того, где оказался персонаж. Если старт попадал на шип или гриб, физика
-/// выталкивала его наружу — отсюда «сдвиг» сразу после появления.
+/// Раньше поиск шёл через 0.45 секунды после старта, и игрок успевал увидеть,
+/// как персонаж возникает в одном месте и прыгает в другое. Теперь модель
+/// скрыта и управление выключено с момента загрузки, точка ищется сразу,
+/// а показывается герой только на своём месте.
 ///
-/// Предметы не удаляем: ищем ближайшую к экватору точку, вокруг которой в радиусе
-/// нескольких метров пусто, и переносим героя туда.
+/// Точка выбирается так, чтобы вокруг неё было пусто: старт не должен совпадать
+/// ни с шипом, ни с грибом.
 /// </summary>
 public static class PlayerSpawnGuard
 {
@@ -25,9 +26,14 @@ public static class PlayerSpawnGuard
 
 public class PlayerSpawnGuardRunner : MonoBehaviour
 {
-    private const float Clearance = 5.5f;
+    [Tooltip("Радиус свободного места вокруг точки старта, м.")]
+    public float clearance = 5.5f;
 
     private static PlayerSpawnGuardRunner instance;
+
+    private Transform model;
+    private PlayerMovement player;
+    private bool hidden;
 
     private void Awake()
     {
@@ -43,7 +49,7 @@ public class PlayerSpawnGuardRunner : MonoBehaviour
     private void OnEnable()
     {
         SceneManager.sceneLoaded += OnSceneLoaded;
-        StartCoroutine(Place());
+        Begin();
     }
 
     private void OnDisable()
@@ -53,29 +59,101 @@ public class PlayerSpawnGuardRunner : MonoBehaviour
 
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
-        StartCoroutine(Place());
+        Begin();
     }
 
-    /// <summary>
-    /// Ждём дольше прочих систем: к этому моменту LevelDecor уже расставил
-    /// препятствия, и мы видим их все.
-    /// </summary>
-    private IEnumerator Place()
+    /// <summary>Скрывает героя и сразу освобождает место: показать прыжок не успеем.</summary>
+    private void Begin()
     {
-        yield return null;
-        yield return null;
-        yield return new WaitForSecondsRealtime(0.45f);
-
-        Apply();
-    }
-
-    private void Apply()
-    {
-        PlayerMovement player = Object.FindFirstObjectByType<PlayerMovement>();
+        player = Object.FindFirstObjectByType<PlayerMovement>();
 
         if (player == null)
         {
+            StartCoroutine(Retry(0f));
             return;
+        }
+
+        model = player.transform.Find("NutcrackerVisual");
+
+        if (model == null)
+        {
+            model = player.transform;
+        }
+
+        Hide(true);
+
+        if (Place())
+        {
+            Hide(false);
+            return;
+        }
+
+        // Мир ещё не построен: ждём его с закрытой моделью.
+        StartCoroutine(Retry(0.15f));
+    }
+
+    private IEnumerator Retry(float delay)
+    {
+        yield return new WaitForSecondsRealtime(delay);
+
+        if (player == null)
+        {
+            player = Object.FindFirstObjectByType<PlayerMovement>();
+        }
+
+        if (player != null && model == null)
+        {
+            model = player.transform.Find("NutcrackerVisual");
+
+            if (model == null)
+            {
+                model = player.transform;
+            }
+
+            Hide(true);
+        }
+
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            if (Place())
+            {
+                Hide(false);
+                yield break;
+            }
+
+            yield return null;
+        }
+
+        Hide(false);
+    }
+
+    private void Hide(bool value)
+    {
+        hidden = value;
+
+        if (model != null)
+        {
+            foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer != null)
+                {
+                    renderer.enabled = !value;
+                }
+            }
+        }
+
+        if (player != null)
+        {
+            player.canMove = !value;
+        }
+    }
+
+    /// <summary>Ищет свободную точку и переносит туда персонажа. true — получилось.</summary>
+    private bool Place()
+    {
+        if (player == null)
+        {
+            return false;
         }
 
         GameObject planetObject = GameObject.Find("SnowballPlanet");
@@ -87,27 +165,26 @@ public class PlayerSpawnGuardRunner : MonoBehaviour
 
         if (planetObject == null)
         {
-            return;
+            return false;
         }
 
         Vector3 center = planetObject.transform.position;
-        float current = Vector3.Distance(player.transform.position, center);
 
         LetterSpawner spawner = Object.FindFirstObjectByType<LetterSpawner>();
         float surface = spawner != null && spawner.planetRadius > 1f
             ? spawner.planetRadius + 1.2f
-            : current;
+            : Vector3.Distance(player.transform.position, center);
 
         ObstacleCollision[] obstacles = Object.FindObjectsByType<ObstacleCollision>(
             FindObjectsInactive.Exclude, FindObjectsSortMode.None);
 
-        Vector3 position;
-        bool placed = TryFind(center, surface, obstacles, out position);
-
-        if (!placed)
+        // Пока мир не построен, переносить бессмысленно.
+        if (obstacles.Length == 0 && spawner == null)
         {
-            position = center + new Vector3(0f, 0.16f, 1f).normalized * surface;
+            return false;
         }
+
+        Vector3 position = FindFree(center, surface, obstacles);
 
         Rigidbody body = player.GetComponent<Rigidbody>();
 
@@ -130,40 +207,35 @@ public class PlayerSpawnGuardRunner : MonoBehaviour
 
         player.transform.rotation = Quaternion.LookRotation(forward, up);
 
-        Debug.Log("[Щелкунчик] Старт расчищен, радиус " + Clearance.ToString("0.0")
-            + " м, препятствий рядом: " + Nearby(position, obstacles) + " | PlayerSpawnGuard v1");
+        Debug.Log("[Щелкунчик] Старт: свободно на " + clearance.ToString("0.0")
+            + " м, препятствий рядом " + Nearby(position, obstacles)
+            + " | PlayerSpawnGuard v2");
+
+        return true;
     }
 
-    /// <summary>
-    /// Перебираем кольца высоты от экватора вверх и вниз. Экватор первым:
-    /// оттуда лучше видно мир и центральный объект.
-    /// </summary>
-    private static bool TryFind(Vector3 center, float surface,
-        ObstacleCollision[] obstacles, out Vector3 result)
+    private Vector3 FindFree(Vector3 center, float surface, ObstacleCollision[] obstacles)
     {
-        float[] heights = { 0.16f, 0.34f, -0.06f, 0.48f, 0.62f };
+        float[] heights = { 0.20f, 0.36f, 0.02f, 0.52f, 0.66f };
 
         foreach (float height in heights)
         {
-            for (int i = 0; i < 180; i++)
+            for (int i = 0; i < 240; i++)
             {
-                float angle = i * 2f * Mathf.Deg2Rad;
+                float angle = i * 1.5f * Mathf.Deg2Rad;
                 Vector3 dir = new Vector3(Mathf.Sin(angle), height, Mathf.Cos(angle)).normalized;
-                Vector3 candidate = center + dir * surface;
 
-                if (IsFree(candidate, obstacles))
+                if (IsFar(center + dir * surface, obstacles))
                 {
-                    result = candidate;
-                    return true;
+                    return center + dir * surface;
                 }
             }
         }
 
-        result = center;
-        return false;
+        return center + new Vector3(0f, 0.20f, 1f).normalized * surface;
     }
 
-    private static bool IsFree(Vector3 position, ObstacleCollision[] obstacles)
+    private bool IsFar(Vector3 position, ObstacleCollision[] obstacles)
     {
         foreach (ObstacleCollision obstacle in obstacles)
         {
@@ -180,7 +252,7 @@ public class PlayerSpawnGuardRunner : MonoBehaviour
                 radius = sphere.radius * obstacle.transform.lossyScale.x;
             }
 
-            if (Vector3.Distance(position, obstacle.transform.position) < Clearance + radius)
+            if (Vector3.Distance(position, obstacle.transform.position) < clearance + radius)
             {
                 return false;
             }
@@ -189,14 +261,14 @@ public class PlayerSpawnGuardRunner : MonoBehaviour
         return true;
     }
 
-    private static int Nearby(Vector3 position, ObstacleCollision[] obstacles)
+    private int Nearby(Vector3 position, ObstacleCollision[] obstacles)
     {
         int count = 0;
 
         foreach (ObstacleCollision obstacle in obstacles)
         {
             if (obstacle != null && obstacle.gameObject.activeInHierarchy
-                && Vector3.Distance(position, obstacle.transform.position) < Clearance + 4f)
+                && Vector3.Distance(position, obstacle.transform.position) < clearance + 4f)
             {
                 count++;
             }
