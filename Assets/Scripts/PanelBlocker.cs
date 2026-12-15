@@ -2,21 +2,26 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Затемнение под панелью меню и запрет управления, пока она открыта.
+/// Затемнение под панелью меню и, по желанию, остановка персонажа.
 ///
 /// Из-за прозрачной панели было видно игру и казалось, что за Щелкунчика можно
-/// играть прямо сквозь «Опции». Блокер закрывает сцену плотной заливкой,
-/// перехватывает нажатия и останавливает персонажа, пока панель активна.
+/// играть прямо сквозь «Опции». Блокер закрывает сцену плотной заливкой и
+/// перехватывает нажатия.
 ///
-/// Все методы принимают GameObject, а не Transform: у Transform нет ни
-/// activeSelf, ни SetActive, и обращение к ним не компилируется.
+/// Движением управляет GameManager, и только он. Раньше блокер запоминал
+/// canMove при открытии панели и возвращал это значение при закрытии: на
+/// экране воскрешения он запоминал «стоим», а после возрождения ставил игрока
+/// обратно в стойку, и герой замирал на месте. Теперь заморозка включается
+/// только для тех панелей, где геймплей не идёт, — по умолчанию она выключена.
 /// </summary>
 public class PanelBlocker : MonoBehaviour
 {
     public GameObject blocker;
 
-    private bool frozen;
-    private bool saved;
+    /// <summary>Останавливать персонажа, пока панель открыта. Только для меню.</summary>
+    public bool pausePlayer;
+
+    private bool paused;
 
     private void OnEnable()
     {
@@ -25,7 +30,10 @@ public class PanelBlocker : MonoBehaviour
             blocker.SetActive(true);
         }
 
-        Freeze(true);
+        if (pausePlayer)
+        {
+            Pause();
+        }
     }
 
     private void OnDisable()
@@ -35,10 +43,13 @@ public class PanelBlocker : MonoBehaviour
             blocker.SetActive(false);
         }
 
-        Freeze(false);
+        if (paused)
+        {
+            Resume();
+        }
     }
 
-    private void Freeze(bool value)
+    private void Pause()
     {
         PlayerMovement player = Object.FindFirstObjectByType<PlayerMovement>();
 
@@ -47,19 +58,32 @@ public class PanelBlocker : MonoBehaviour
             return;
         }
 
-        if (value)
+        player.canMove = false;
+        paused = true;
+    }
+
+    /// <summary>
+    /// Возвращает управление. Если раунд идёт, движение включается безусловно:
+    /// состояние GameManager здесь главнее запомненного значения.
+    /// </summary>
+    private void Resume()
+    {
+        paused = false;
+
+        PlayerMovement player = Object.FindFirstObjectByType<PlayerMovement>();
+
+        if (player == null)
         {
-            saved = player.canMove;
-            frozen = true;
-            player.canMove = false;
             return;
         }
 
-        if (frozen)
+        if (GameManager.Instance != null)
         {
-            player.canMove = saved;
-            frozen = false;
+            player.canMove = GameManager.Instance.State == GameState.Running;
+            return;
         }
+
+        player.canMove = true;
     }
 
     /// <summary>Создаёт полноэкранную заливку позади панели.</summary>

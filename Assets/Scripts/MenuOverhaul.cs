@@ -240,6 +240,10 @@ public static class MenuOverhaul
                 blocker.blocker = PanelBlocker.CreateBackdrop(panel, Shade);
             }
 
+            // Занавес нужен всем, а заморозка — только меню: на экранах
+            // поражения, воскрешения и итога движением распоряжается GameManager.
+            blocker.pausePlayer = panelName == "OptionsPanel";
+
             if (blocker.blocker != null)
             {
                 Image shade = blocker.blocker.GetComponent<Image>();
